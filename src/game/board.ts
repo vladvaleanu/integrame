@@ -87,6 +87,25 @@ export function buildBoard(puzzle: Puzzle): Board {
     cells[w.defCell] = { kind: 'def', wordId: w.id, dir: w.dir, num: 0 };
   }
 
+  // Orice șir de două sau mai multe litere alăturate trebuie să fie un cuvânt declarat;
+  // altfel grila ar conține „cuvinte” apărute din greșeală, fără definiție.
+  const declared = new Set(words.map((w) => `${w.dir}:${w.cells[0]}:${w.cells.length}`));
+  const isLetter = (r: number, c: number) => r >= 0 && c >= 0 && r < rows && c < cols && cells[r * cols + c].kind === 'letter';
+  for (const dir of ['across', 'down'] as const) {
+    const dr = dir === 'down' ? 1 : 0;
+    const dc = dir === 'across' ? 1 : 0;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        if (!isLetter(r, c) || isLetter(r - dr, c - dc)) continue;
+        let len = 1;
+        while (isLetter(r + dr * len, c + dc * len)) len++;
+        if (len > 1 && !declared.has(`${dir}:${r * cols + c}:${len}`)) {
+          throw new Error(`[${puzzle.id}] litere alăturate fără cuvânt la rândul ${r}, coloana ${c} (${dir})`);
+        }
+      }
+    }
+  }
+
   [...words]
     .sort((a, b) => a.defCell - b.defCell)
     .forEach((w, i) => {
