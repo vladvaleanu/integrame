@@ -36,7 +36,7 @@ export function Home({ puzzles, onSolo, onDuel, onInvite }: Props) {
         <h2>Provoacă un prieten</h2>
         <button className="big-btn big-btn-race" onClick={onInvite}>
           <span className="big-btn-title">Invită la duel</span>
-          <span className="big-btn-sub">Alegi grila și regulile, apoi trimiți linkul</span>
+          <span className="big-btn-sub">Alegi grila și regulile, trimiți linkul, jucați live</span>
         </button>
       </section>
 

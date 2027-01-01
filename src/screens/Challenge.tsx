@@ -17,7 +17,7 @@ import {
 } from '../game/api';
 import { formatTime } from '../game/format';
 
-function NameField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+export function NameField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   return (
     <label className="field">
       <span>Numele tău</span>
@@ -26,9 +26,8 @@ function NameField({ value, onChange }: { value: string; onChange: (v: string) =
   );
 }
 
-function ShareLink({ id, text }: { id: string; text: string }) {
+export function ShareLink({ url, text, cta = 'Trimite provocarea' }: { url: string; text: string; cta?: string }) {
   const [note, setNote] = useState('');
-  const url = challengeUrl(id);
 
   const copy = async () => {
     try {
@@ -52,7 +51,7 @@ function ShareLink({ id, text }: { id: string; text: string }) {
       <div className="link-box">{url}</div>
       {typeof navigator.share === 'function' && (
         <button className="primary-btn" onClick={share}>
-          Trimite provocarea
+          {cta}
         </button>
       )}
       <button className={typeof navigator.share === 'function' ? 'secondary-btn' : 'primary-btn'} onClick={copy}>
@@ -119,7 +118,7 @@ export function ChallengeShare({ puzzle, run, settings, onHome }: ShareProps) {
           )}
         </>
       ) : (
-        <ShareLink id={id} text={`Am terminat integrama ${puzzle.title} în ${formatTime(run.totalMs)}. Mă bați?`} />
+        <ShareLink url={challengeUrl(id)} text={`Am terminat integrama ${puzzle.title} în ${formatTime(run.totalMs)}. Mă bați?`} />
       )}
 
       <button className="secondary-btn push-down" onClick={onHome}>
@@ -205,7 +204,7 @@ export function ChallengeLanding({ id, puzzles, onPlay, onHome }: LandingProps) 
       </header>
 
       {mine ? (
-        <ShareLink id={challenge.id} text={`Am terminat integrama ${puzzle.title} în ${formatTime(challenge.totalMs)}. Mă bați?`} />
+        <ShareLink url={challengeUrl(challenge.id)} text={`Am terminat integrama ${puzzle.title} în ${formatTime(challenge.totalMs)}. Mă bați?`} />
       ) : (
         <>
           <NameField value={name} onChange={setName} />
@@ -245,11 +244,15 @@ export function ChallengeLanding({ id, puzzles, onPlay, onHome }: LandingProps) 
 
 interface SetupProps {
   puzzles: Puzzle[];
+  /** Duel live: creezi camera, trimiți linkul, meciul pornește când intră prietenul. */
+  onLive: (puzzle: number, settings: DuelSettings, name: string) => void;
+  /** Provocare decalată: joci tu întâi, prietenul joacă mai târziu contra cursei tale. */
   onStart: (puzzle: number, settings: DuelSettings) => void;
   onHome: () => void;
 }
 
-export function ChallengeSetup({ puzzles, onStart, onHome }: SetupProps) {
+export function ChallengeSetup({ puzzles, onLive, onStart, onHome }: SetupProps) {
+  const [name, setName] = useState(savedName);
   const [puzzle, setPuzzle] = useState(0);
   const [settings, setSettings] = useState<DuelSettings>(DEFAULT_SETTINGS);
 
@@ -258,7 +261,7 @@ export function ChallengeSetup({ puzzles, onStart, onHome }: SetupProps) {
       <header className="challenge-head">
         <p className="eyebrow">Invită un prieten</p>
         <h1>Configurează duelul</h1>
-        <p>Alegi regulile, rezolvi tu grila contra cronometrului, apoi primești linkul de trimis.</p>
+        <p>Alegi regulile, primești linkul, iar meciul pornește când prietenul intră în cameră.</p>
       </header>
 
       <fieldset className="choices">
@@ -300,8 +303,19 @@ export function ChallengeSetup({ puzzles, onStart, onHome }: SetupProps) {
         </div>
       </fieldset>
 
-      <button className="primary-btn push-down" onClick={() => onStart(puzzle, settings)}>
-        Continuă: stabilește timpul
+      <NameField value={name} onChange={setName} />
+
+      <button
+        className="primary-btn push-down"
+        onClick={() => {
+          saveName(name.trim());
+          onLive(puzzle, settings, name.trim());
+        }}
+      >
+        Creează camera
+      </button>
+      <button className="secondary-btn" onClick={() => onStart(puzzle, settings)}>
+        Prietenul nu e online: joacă tu întâi
       </button>
       <button className="secondary-btn" onClick={onHome}>
         Acasă

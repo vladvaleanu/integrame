@@ -1,11 +1,12 @@
 // Serverul de producție: servește jocul construit din dist/.
-// Aici va sta și multiplayerul real (WebSocket), pe același proces și același port.
+// Pe același proces și același port rulează API-ul provocărilor și duelurile live (WebSocket, /ws).
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApi } from './api.js';
 import { createStore } from './store.js';
+import { attachLive } from './live.js';
 
 const DIST = resolve(fileURLToPath(new URL('../dist', import.meta.url)));
 const PORT = Number(process.env.PORT) || 3000;
@@ -69,6 +70,8 @@ const server = createServer(async (req, res) => {
     res.end('Eroare de server');
   }
 });
+
+attachLive(server);
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`Integrame ascultă pe portul ${PORT} (date: ${store.kind})`);

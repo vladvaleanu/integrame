@@ -1267,3 +1267,66 @@ p {
 .choice[aria-pressed='true'] span {
   color: #3d3a14;
 }
+
+/* ---------- duel live: sală de așteptare și numărătoare ---------- */
+
+.waiting {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px;
+  border: 2.5px solid var(--edge);
+  border-radius: 14px;
+  background: var(--yellow);
+  font: 800 17px/1.2 var(--display);
+}
+
+.waiting-dot {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+  border-radius: 6px;
+  background: var(--orange);
+  animation: pulse-dot 1s infinite;
+}
+
+.overlay-center {
+  align-items: center;
+  justify-content: center;
+}
+
+.countdown {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  color: #ffffff;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.countdown strong {
+  width: 130px;
+  height: 130px;
+  display: grid;
+  place-items: center;
+  border-radius: 34px;
+  background: var(--yellow);
+  box-shadow: 0 8px 0 #8a7300;
+  color: #12142b;
+  font: 800 84px/1 var(--display);
+  animation: pop 320ms;
+}
+
+.sheet-note {
+  font-size: 15px;
+  font-weight: 600;
+  color: #4f567a;
+}
+
+@keyframes pulse-dot {
+  50% {
+    transform: scale(1.6);
+    opacity: 0.5;
+  }
+}

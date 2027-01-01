@@ -6,6 +6,7 @@ import { Home } from './screens/Home';
 import { Solo } from './screens/Solo';
 import { Duel } from './screens/Duel';
 import { ChallengeLanding, ChallengeSetup, ChallengeShare } from './screens/Challenge';
+import { LiveDuel, type LiveEntry } from './screens/LiveDuel';
 
 type Route =
   | { name: 'home' }
@@ -17,11 +18,14 @@ type Route =
   | { name: 'share'; puzzle: number; run: Run; settings: DuelSettings }
   /** Pagina unei provocări primite prin link (/c/:id). */
   | { name: 'challenge'; id: string; visit: number }
-  | { name: 'ghost'; challenge: Challenge; puzzle: Puzzle; player: string };
+  | { name: 'ghost'; challenge: Challenge; puzzle: Puzzle; player: string }
+  /** Duel live: gazda vine din configurare, invitatul din link (/d/:room). */
+  | { name: 'live'; entry: LiveEntry };
 
 function routeFromUrl(): Route {
-  const match = /^\/c\/([A-Za-z0-9_-]{4,20})\/?$/.exec(location.pathname);
-  return match ? { name: 'challenge', id: match[1], visit: 0 } : { name: 'home' };
+  const match = /^\/([cd])\/([A-Za-z0-9_-]{4,20})\/?$/.exec(location.pathname);
+  if (!match) return { name: 'home' };
+  return match[1] === 'd' ? { name: 'live', entry: { kind: 'guest', room: match[2] } } : { name: 'challenge', id: match[2], visit: 0 };
 }
 
 export function App() {
@@ -52,7 +56,17 @@ export function App() {
     }
 
     case 'setup':
-      return <ChallengeSetup puzzles={PUZZLES} onHome={home} onStart={(puzzle, settings) => setRoute({ name: 'race', puzzle, settings })} />;
+      return (
+        <ChallengeSetup
+          puzzles={PUZZLES}
+          onHome={home}
+          onLive={(puzzle, settings, name) => setRoute({ name: 'live', entry: { kind: 'host', puzzle: PUZZLES[puzzle], settings, name } })}
+          onStart={(puzzle, settings) => setRoute({ name: 'race', puzzle, settings })}
+        />
+      );
+
+    case 'live':
+      return <LiveDuel entry={route.entry} puzzles={PUZZLES} onHome={home} />;
 
     case 'race':
       return (
