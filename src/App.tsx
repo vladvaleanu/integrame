@@ -1,19 +1,20 @@
 import { useEffect, useState } from 'react';
 import type { Puzzle } from './game/board';
-import { type Challenge, type Run, addAttempt } from './game/api';
+import { type Challenge, type DuelSettings, type Run, addAttempt } from './game/api';
 import { PUZZLES } from './game/puzzles';
 import { Home } from './screens/Home';
 import { Solo } from './screens/Solo';
 import { Duel } from './screens/Duel';
-import { ChallengeLanding, ChallengeShare } from './screens/Challenge';
+import { ChallengeLanding, ChallengeSetup, ChallengeShare } from './screens/Challenge';
 
 type Route =
   | { name: 'home' }
   | { name: 'solo'; puzzle: number }
   | { name: 'duel'; round: number }
-  /** Cursa cronometrată din care se naște o provocare. */
-  | { name: 'race'; puzzle: number }
-  | { name: 'share'; puzzle: number; run: Run }
+  /** Provocarea: configurezi duelul, faci cursa cronometrată, trimiți linkul. */
+  | { name: 'setup' }
+  | { name: 'race'; puzzle: number; settings: DuelSettings }
+  | { name: 'share'; puzzle: number; run: Run; settings: DuelSettings }
   /** Pagina unei provocări primite prin link (/c/:id). */
   | { name: 'challenge'; id: string; visit: number }
   | { name: 'ghost'; challenge: Challenge; puzzle: Puzzle; player: string };
@@ -50,18 +51,21 @@ export function App() {
       );
     }
 
+    case 'setup':
+      return <ChallengeSetup puzzles={PUZZLES} onHome={home} onStart={(puzzle, settings) => setRoute({ name: 'race', puzzle, settings })} />;
+
     case 'race':
       return (
         <Solo
           key={`race-${route.puzzle}`}
           puzzle={PUZZLES[route.puzzle]}
           onHome={home}
-          onRaceDone={(run) => setRoute({ name: 'share', puzzle: route.puzzle, run })}
+          onRaceDone={(run) => setRoute({ name: 'share', puzzle: route.puzzle, run, settings: route.settings })}
         />
       );
 
     case 'share':
-      return <ChallengeShare puzzle={PUZZLES[route.puzzle]} run={route.run} onHome={home} />;
+      return <ChallengeShare puzzle={PUZZLES[route.puzzle]} run={route.run} settings={route.settings} onHome={home} />;
 
     case 'duel':
       // Duelul cu botul folosește grila cea mai mare; `round` doar forțează un joc nou la revanșă.
@@ -91,6 +95,7 @@ export function App() {
         <Duel
           puzzle={puzzle}
           opponent={{ name: challenge.creatorName, claims: challenge.claims }}
+          settings={challenge.settings}
           againLabel="Vezi clasamentul"
           onHome={home}
           onAgain={() => setRoute({ name: 'challenge', id: challenge.id, visit: Date.now() })}
@@ -108,7 +113,7 @@ export function App() {
           puzzles={PUZZLES}
           onSolo={(puzzle) => setRoute({ name: 'solo', puzzle })}
           onDuel={() => setRoute({ name: 'duel', round: 0 })}
-          onRace={(puzzle) => setRoute({ name: 'race', puzzle })}
+          onInvite={() => setRoute({ name: 'setup' })}
         />
       );
   }

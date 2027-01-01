@@ -1,6 +1,20 @@
 import { useEffect, useState } from 'react';
 import type { Puzzle } from '../game/board';
-import { type Challenge, type Run, challengeUrl, createChallenge, getChallenge, isMine, rememberMine, saveName, savedName } from '../game/api';
+import {
+  type Challenge,
+  type DuelSettings,
+  type Run,
+  DEFAULT_SETTINGS,
+  DURATION_CHOICES,
+  challengeUrl,
+  createChallenge,
+  describeSettings,
+  getChallenge,
+  isMine,
+  rememberMine,
+  saveName,
+  savedName,
+} from '../game/api';
 import { formatTime } from '../game/format';
 
 function NameField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
@@ -56,10 +70,11 @@ function ShareLink({ id, text }: { id: string; text: string }) {
 interface ShareProps {
   puzzle: Puzzle;
   run: Run;
+  settings: DuelSettings;
   onHome: () => void;
 }
 
-export function ChallengeShare({ puzzle, run, onHome }: ShareProps) {
+export function ChallengeShare({ puzzle, run, settings, onHome }: ShareProps) {
   const [name, setName] = useState(savedName);
   const [id, setId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -71,7 +86,7 @@ export function ChallengeShare({ puzzle, run, onHome }: ShareProps) {
     try {
       const clean = name.trim();
       saveName(clean);
-      const newId = await createChallenge(puzzle.id, clean, run);
+      const newId = await createChallenge(puzzle.id, clean, run, settings);
       rememberMine(newId);
       setId(newId);
     } catch {
@@ -84,7 +99,9 @@ export function ChallengeShare({ puzzle, run, onHome }: ShareProps) {
   return (
     <main className="screen challenge">
       <header className="challenge-head">
-        <p className="eyebrow">Integrama {puzzle.title}</p>
+        <p className="eyebrow">
+          Integrama {puzzle.title} · {describeSettings(settings)}
+        </p>
         <h1>{formatTime(run.totalMs)}</h1>
         <p>Ăsta e timpul de bătut. Cine primește linkul joacă aceeași grilă contra cursei tale, cuvânt cu cuvânt.</p>
       </header>
@@ -170,7 +187,7 @@ export function ChallengeLanding({ id, puzzles, onPlay, onHome }: LandingProps) 
     <main className="screen challenge">
       <header className="challenge-head">
         <p className="eyebrow">
-          Integrama {puzzle.title} · {puzzle.words.length} cuvinte
+          Integrama {puzzle.title} · {puzzle.words.length} cuvinte · {describeSettings(challenge.settings)}
         </p>
         {mine ? (
           <>
@@ -218,6 +235,75 @@ export function ChallengeLanding({ id, puzzles, onPlay, onHome }: LandingProps) 
       </section>
 
       <button className="secondary-btn push-down" onClick={onHome}>
+        Acasă
+      </button>
+    </main>
+  );
+}
+
+/* ---------- înainte de cursă: configurezi duelul ---------- */
+
+interface SetupProps {
+  puzzles: Puzzle[];
+  onStart: (puzzle: number, settings: DuelSettings) => void;
+  onHome: () => void;
+}
+
+export function ChallengeSetup({ puzzles, onStart, onHome }: SetupProps) {
+  const [puzzle, setPuzzle] = useState(0);
+  const [settings, setSettings] = useState<DuelSettings>(DEFAULT_SETTINGS);
+
+  return (
+    <main className="screen challenge">
+      <header className="challenge-head">
+        <p className="eyebrow">Invită un prieten</p>
+        <h1>Configurează duelul</h1>
+        <p>Alegi regulile, rezolvi tu grila contra cronometrului, apoi primești linkul de trimis.</p>
+      </header>
+
+      <fieldset className="choices">
+        <legend>Grila</legend>
+        <div className="choice-row">
+          {puzzles.map((p, i) => (
+            <button key={p.id} className="choice" aria-pressed={puzzle === i} onClick={() => setPuzzle(i)}>
+              <strong>{p.title}</strong>
+              <span>
+                {p.words.length} cuvinte · {p.level}
+              </span>
+            </button>
+          ))}
+        </div>
+      </fieldset>
+
+      <fieldset className="choices">
+        <legend>Durata duelului</legend>
+        <div className="choice-row">
+          {DURATION_CHOICES.map((ms) => (
+            <button key={ms} className="choice" aria-pressed={settings.durationMs === ms} onClick={() => setSettings((s) => ({ ...s, durationMs: ms }))}>
+              <strong>{ms / 60_000} min</strong>
+            </button>
+          ))}
+        </div>
+      </fieldset>
+
+      <fieldset className="choices">
+        <legend>Atacuri (Îngheț, Ceață, Fur)</legend>
+        <div className="choice-row">
+          <button className="choice" aria-pressed={settings.attacks} onClick={() => setSettings((s) => ({ ...s, attacks: true }))}>
+            <strong>Permise</strong>
+            <span>mai mult haos</span>
+          </button>
+          <button className="choice" aria-pressed={!settings.attacks} onClick={() => setSettings((s) => ({ ...s, attacks: false }))}>
+            <strong>Fără</strong>
+            <span>doar viteză</span>
+          </button>
+        </div>
+      </fieldset>
+
+      <button className="primary-btn push-down" onClick={() => onStart(puzzle, settings)}>
+        Continuă: stabilește timpul
+      </button>
+      <button className="secondary-btn" onClick={onHome}>
         Acasă
       </button>
     </main>

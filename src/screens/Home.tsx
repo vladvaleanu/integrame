@@ -4,10 +4,10 @@ interface Props {
   puzzles: Puzzle[];
   onSolo: (index: number) => void;
   onDuel: () => void;
-  onRace: (index: number) => void;
+  onInvite: () => void;
 }
 
-export function Home({ puzzles, onSolo, onDuel, onRace }: Props) {
+export function Home({ puzzles, onSolo, onDuel, onInvite }: Props) {
   return (
     <main className="screen home">
       <header className="home-head">
@@ -34,15 +34,10 @@ export function Home({ puzzles, onSolo, onDuel, onRace }: Props) {
 
       <section className="home-section">
         <h2>Provoacă un prieten</h2>
-        <div className="home-row">
-          {puzzles.map((p, i) => (
-            <button key={p.id} className="big-btn big-btn-race" onClick={() => onRace(i)}>
-              <span className="big-btn-title">{p.title}</span>
-              <span className="big-btn-sub">{p.words.length} cuvinte</span>
-            </button>
-          ))}
-        </div>
-        <p className="home-hint">Rezolvi contra cronometrului, apoi trimiți linkul. Prietenul joacă duelul contra cursei tale.</p>
+        <button className="big-btn big-btn-race" onClick={onInvite}>
+          <span className="big-btn-title">Invită la duel</span>
+          <span className="big-btn-sub">Alegi grila și regulile, apoi trimiți linkul</span>
+        </button>
       </section>
 
       <section className="home-section">

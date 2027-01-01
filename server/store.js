@@ -40,6 +40,7 @@ async function postgresStore(url) {
       claims       jsonb NOT NULL,
       created_at   timestamptz NOT NULL DEFAULT now()
     );
+    ALTER TABLE challenges ADD COLUMN IF NOT EXISTS settings jsonb NOT NULL DEFAULT '{}';
     CREATE TABLE IF NOT EXISTS attempts (
       id           bigserial PRIMARY KEY,
       challenge_id text NOT NULL REFERENCES challenges(id) ON DELETE CASCADE,
@@ -57,8 +58,8 @@ async function postgresStore(url) {
     async createChallenge(c) {
       const id = newId();
       await pool.query(
-        'INSERT INTO challenges (id, puzzle_id, creator_name, total_ms, claims) VALUES ($1, $2, $3, $4, $5)',
-        [id, c.puzzleId, c.creatorName, c.totalMs, JSON.stringify(c.claims)],
+        'INSERT INTO challenges (id, puzzle_id, creator_name, total_ms, claims, settings) VALUES ($1, $2, $3, $4, $5, $6)',
+        [id, c.puzzleId, c.creatorName, c.totalMs, JSON.stringify(c.claims), JSON.stringify(c.settings)],
       );
       return id;
     },
@@ -76,6 +77,7 @@ async function postgresStore(url) {
         creatorName: c.creator_name,
         totalMs: c.total_ms,
         claims: c.claims,
+        settings: c.settings,
         createdAt: c.created_at,
         attempts: attempts.rows.reverse().map((a) => ({ name: a.name, mine: a.mine, theirs: a.theirs, ms: a.ms, createdAt: a.created_at })),
       };

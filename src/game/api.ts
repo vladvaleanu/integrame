@@ -10,6 +10,19 @@ export interface Run {
   claims: RunClaim[];
 }
 
+/** Ce alege cel care trimite provocarea; se aplică duelului celui provocat. */
+export interface DuelSettings {
+  durationMs: number;
+  attacks: boolean;
+}
+
+export const DEFAULT_SETTINGS: DuelSettings = { durationMs: 180_000, attacks: true };
+export const DURATION_CHOICES = [120_000, 180_000, 300_000];
+
+export function describeSettings(s: DuelSettings): string {
+  return `${s.durationMs / 60_000} minute · ${s.attacks ? 'cu atacuri' : 'fără atacuri'}`;
+}
+
 export interface Attempt {
   name: string;
   mine: number;
@@ -22,6 +35,7 @@ export interface Challenge extends Run {
   id: string;
   puzzleId: string;
   creatorName: string;
+  settings: DuelSettings;
   attempts: Attempt[];
 }
 
@@ -35,13 +49,15 @@ async function request<T>(path: string, body?: unknown): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-export async function createChallenge(puzzleId: string, name: string, run: Run): Promise<string> {
-  const { id } = await request<{ id: string }>('/api/challenges', { puzzleId, name, ...run });
+export async function createChallenge(puzzleId: string, name: string, run: Run, settings: DuelSettings): Promise<string> {
+  const { id } = await request<{ id: string }>('/api/challenges', { puzzleId, name, settings, ...run });
   return id;
 }
 
-export function getChallenge(id: string): Promise<Challenge> {
-  return request<Challenge>(`/api/challenges/${encodeURIComponent(id)}`);
+export async function getChallenge(id: string): Promise<Challenge> {
+  const c = await request<Challenge>(`/api/challenges/${encodeURIComponent(id)}`);
+  // Provocările create înainte de ecranul de configurare nu au setări salvate.
+  return { ...c, settings: { ...DEFAULT_SETTINGS, ...c.settings } };
 }
 
 export function addAttempt(id: string, attempt: Omit<Attempt, 'createdAt'>): Promise<unknown> {

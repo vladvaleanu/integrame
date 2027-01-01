@@ -45,6 +45,14 @@ function cleanName(v) {
   return name || 'anonim';
 }
 
+const DURATIONS = [120_000, 180_000, 300_000];
+
+/** Setările duelului, alese de cel care trimite provocarea. Orice lipsește ia valoarea implicită. */
+function parseSettings(v) {
+  const s = v && typeof v === 'object' ? v : {};
+  return { durationMs: DURATIONS.includes(s.durationMs) ? s.durationMs : 180_000, attacks: s.attacks !== false };
+}
+
 function parseChallenge(body) {
   if (!body || typeof body !== 'object') return null;
   const { puzzleId, totalMs, claims } = body;
@@ -56,7 +64,7 @@ function parseChallenge(body) {
     if (!c || !int(c.word, 0, 99) || !int(c.atMs, 0, HOUR_MS)) return null;
     clean.push({ word: c.word, atMs: c.atMs });
   }
-  return { puzzleId, creatorName: cleanName(body.name), totalMs, claims: clean };
+  return { puzzleId, creatorName: cleanName(body.name), totalMs, claims: clean, settings: parseSettings(body.settings) };
 }
 
 function parseAttempt(body) {

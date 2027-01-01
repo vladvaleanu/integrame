@@ -5,7 +5,7 @@ import { BoardView, type Tone } from '../components/BoardView';
 import { ClueCard } from '../components/ClueCard';
 import { Keyboard } from '../components/Keyboard';
 import { formatTime } from '../game/format';
-import type { RunClaim } from '../game/api';
+import type { DuelSettings, RunClaim } from '../game/api';
 
 interface Props {
   puzzle: Puzzle;
@@ -16,6 +16,8 @@ interface Props {
   /** Cursa înregistrată a unui jucător real. Fără ea, adversarul e botul. */
   opponent?: { name: string; claims: RunClaim[] };
   onFinish?: (result: { mine: number; theirs: number; ms: number }) => void;
+  /** Setările alese de cel care a trimis provocarea. Fără ele se aplică cele din RULES. */
+  settings?: DuelSettings;
 }
 
 type Who = 'me' | 'bot';
@@ -88,7 +90,9 @@ function cellOwners(board: Board, sim: Sim): (Who | null)[] {
   return out;
 }
 
-export function Duel({ puzzle, onHome, onAgain, againLabel = 'Revanșă', opponent, onFinish }: Props) {
+export function Duel({ puzzle, onHome, onAgain, againLabel = 'Revanșă', opponent, onFinish, settings }: Props) {
+  const duration = settings?.durationMs ?? RULES.durationMs;
+  const attacksOn = settings?.attacks ?? true;
   const oppName = opponent?.name ?? BOT_NAME;
   const ghost = useRef(opponent);
   const board = useMemo(() => buildBoard(puzzle), [puzzle]);
@@ -219,7 +223,7 @@ export function Duel({ puzzle, onHome, onAgain, againLabel = 'Revanșă', oppone
     s.last = now;
     s.startedAt = now;
     s.energyAt = now;
-    s.endsAt = now + RULES.durationMs;
+    s.endsAt = now + duration;
     s.bot.nextAttackAt = now + RULES.botAttackMinMs;
     setPhase('playing');
   };
@@ -262,7 +266,7 @@ export function Duel({ puzzle, onHome, onAgain, againLabel = 'Revanșă', oppone
   const mine = sim.claims.filter((c) => c.who === 'me').length;
   const theirs = botWords.length;
   const total = board.words.length;
-  const left = phase === 'ready' ? RULES.durationMs : sim.endsAt - now;
+  const left = phase === 'ready' ? duration : sim.endsAt - now;
   const fogged = phase === 'playing' && now < sim.me.fogUntil;
   const botFrozen = phase === 'playing' && now < sim.bot.frozenUntil;
   const wordOwner = (id: number): Who | undefined => sim.claims.find((c) => c.word === id)?.who;
@@ -329,7 +333,7 @@ export function Duel({ puzzle, onHome, onAgain, againLabel = 'Revanșă', oppone
         hiddenText={fogged ? 'Ceață! Definiția revine imediat.' : undefined}
       />
 
-      <div className="attacks">
+      <div className="attacks" hidden={!attacksOn}>
         <button className="attack attack-ice" disabled={sim.energy < RULES.cost.freeze} onClick={attackFreeze}>
           <span className="attack-name">Îngheț</span>
           <span className="attack-cost">{RULES.cost.freeze} energie</span>
@@ -366,8 +370,8 @@ export function Duel({ puzzle, onHome, onAgain, againLabel = 'Revanșă', oppone
                   ? `Joci contra cursei înregistrate de ${oppName}: cuvintele apar pe grilă exact când au fost rezolvate. Cine completează primul un cuvânt îl ia.`
                   : 'Aceeași grilă pentru amândoi. Cine completează primul un cuvânt îl ia.'}
               </li>
-              <li>Câștigă cine are mai multe cuvinte după {formatTime(RULES.durationMs)}.</li>
-              <li>Fiecare cuvânt luat îți dă energie pentru atacuri: Îngheț, Ceață, Fur.</li>
+              <li>Câștigă cine are mai multe cuvinte după {formatTime(duration)}.</li>
+              <li>{attacksOn ? 'Fiecare cuvânt luat îți dă energie pentru atacuri: Îngheț, Ceață, Fur.' : 'Fără atacuri: contează doar viteza.'}</li>
             </ul>
             <button className="primary-btn" onClick={start}>
               Start
