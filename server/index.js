@@ -4,6 +4,8 @@ import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createApi } from './api.js';
+import { createStore } from './store.js';
 
 const DIST = resolve(fileURLToPath(new URL('../dist', import.meta.url)));
 const PORT = Number(process.env.PORT) || 3000;
@@ -33,8 +35,13 @@ async function fileFor(urlPath) {
   }
 }
 
+const store = await createStore(process.env.DATABASE_URL);
+const api = createApi(store);
+
 const server = createServer(async (req, res) => {
   try {
+    if (await api(req, res)) return;
+
     const { pathname } = new URL(req.url ?? '/', 'http://localhost');
 
     if (pathname === '/health') {
@@ -64,5 +71,5 @@ const server = createServer(async (req, res) => {
 });
 
 server.listen(PORT, '0.0.0.0', () => {
-  console.log(`Integrame ascultă pe portul ${PORT}`);
+  console.log(`Integrame ascultă pe portul ${PORT} (date: ${store.kind})`);
 });

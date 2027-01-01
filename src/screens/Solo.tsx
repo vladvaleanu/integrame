@@ -1,24 +1,29 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { type Puzzle, answerAt, buildBoard, isWordCorrect } from '../game/board';
 import { useCrossword } from '../game/useCrossword';
 import { BoardView } from '../components/BoardView';
 import { ClueCard } from '../components/ClueCard';
 import { Keyboard } from '../components/Keyboard';
 import { formatTime } from '../game/format';
+import type { Run } from '../game/api';
 
 interface Props {
   puzzle: Puzzle;
   onHome: () => void;
   onNext?: () => void;
+  /** Când e setat, ecranul devine cursă cronometrată: fără indicii, iar la final predă cursa. */
+  onRaceDone?: (run: Run) => void;
 }
 
 const HINTS = 3;
 
-export function Solo({ puzzle, onHome, onNext }: Props) {
+export function Solo({ puzzle, onHome, onNext, onRaceDone }: Props) {
+  const race = onRaceDone !== undefined;
+  const [started, setStarted] = useState(!race);
   const board = useMemo(() => buildBoard(puzzle), [puzzle]);
   const lockedRef = useRef<boolean[]>([]);
   const [finishedIn, setFinishedIn] = useState<number | null>(null);
-  const cw = useCrossword(board, (c) => !lockedRef.current[c], finishedIn === null);
+  const cw = useCrossword(board, (c) => !lockedRef.current[c], started && finishedIn === null);
 
   const solved = useMemo(() => board.words.map((w) => isWordCorrect(board, w, cw.entries)), [board, cw.entries]);
   const locked = useMemo(
@@ -34,9 +39,35 @@ export function Solo({ puzzle, onHome, onNext }: Props) {
   const [wrong, setWrong] = useState<ReadonlySet<number>>(new Set());
   const [toast, setToast] = useState('');
 
+  // În cursă: momentul la care a fost rezolvat fiecare cuvânt.
+  const solvedAt = useRef(new Map<number, number>());
   useEffect(() => {
-    if (done && finishedIn === null) setFinishedIn(Date.now() - startedAt.current);
+    solved.forEach((ok, id) => {
+      if (ok && !solvedAt.current.has(id)) solvedAt.current.set(id, Date.now() - startedAt.current);
+    });
+  }, [solved]);
+
+  const raceDone = useRef(onRaceDone);
+  raceDone.current = onRaceDone;
+  useEffect(() => {
+    if (!done || finishedIn !== null) return;
+    const totalMs = Date.now() - startedAt.current;
+    setFinishedIn(totalMs);
+    raceDone.current?.({ totalMs, claims: [...solvedAt.current].map(([word, atMs]) => ({ word, atMs })) });
   }, [done, finishedIn]);
+
+  // Cronometrul cursei se redesenează de două ori pe secundă.
+  const [, tick] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    if (!race || !started || finishedIn !== null) return;
+    const id = setInterval(tick, 500);
+    return () => clearInterval(id);
+  }, [race, started, finishedIn]);
+
+  const begin = () => {
+    startedAt.current = Date.now();
+    setStarted(true);
+  };
 
   // După ce un cuvânt e rezolvat, sari la următorul nerezolvat.
   const { sel, stepWord } = cw;
@@ -94,12 +125,12 @@ export function Solo({ puzzle, onHome, onNext }: Props) {
           </svg>
         </button>
         <div className="top-title">
-          <h1>Integrama zilei</h1>
+          <h1>{race ? 'Stabilește timpul' : 'Integrama zilei'}</h1>
           <p>
             {puzzle.title} · {solvedCount} din {board.words.length} cuvinte
           </p>
         </div>
-        <div className="level-chip">{puzzle.level}</div>
+        <div className="level-chip">{race ? formatTime(started ? (finishedIn ?? Date.now() - startedAt.current) : 0) : puzzle.level}</div>
       </header>
 
       <BoardView
@@ -126,7 +157,7 @@ export function Solo({ puzzle, onHome, onNext }: Props) {
             })}
           </div>
         </div>
-        <div className="tool-btns">
+        <div className="tool-btns" hidden={race}>
           <button className="tool-btn" onClick={hint} aria-label={`Indiciu, ${hints} rămase`}>
             <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
               <path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z" />
@@ -151,7 +182,25 @@ export function Solo({ puzzle, onHome, onNext }: Props) {
         </div>
       )}
 
-      {finishedIn !== null && (
+      {!started && (
+        <div className="overlay" role="dialog" aria-modal="true" aria-labelledby="race-ready">
+          <div className="sheet">
+            <h2 id="race-ready">Stabilește timpul</h2>
+            <ul className="rules">
+              <li>Rezolvi integrama cât de repede poți, fără indicii.</li>
+              <li>Cursa ta devine adversarul celui provocat: cuvintele tale îi apar pe grilă exact când le-ai rezolvat.</li>
+            </ul>
+            <button className="primary-btn" onClick={begin}>
+              Start
+            </button>
+            <button className="secondary-btn" onClick={onHome}>
+              Înapoi
+            </button>
+          </div>
+        </div>
+      )}
+
+      {finishedIn !== null && !race && (
         <div className="overlay" role="dialog" aria-modal="true" aria-labelledby="solo-done">
           <div className="sheet">
             <h2 id="solo-done">Rezolvată!</h2>

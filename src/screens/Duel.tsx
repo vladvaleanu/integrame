@@ -5,11 +5,17 @@ import { BoardView, type Tone } from '../components/BoardView';
 import { ClueCard } from '../components/ClueCard';
 import { Keyboard } from '../components/Keyboard';
 import { formatTime } from '../game/format';
+import type { RunClaim } from '../game/api';
 
 interface Props {
   puzzle: Puzzle;
   onHome: () => void;
-  onRematch: () => void;
+  /** Butonul principal de la final: revanșă contra botului sau clasamentul provocării. */
+  onAgain: () => void;
+  againLabel?: string;
+  /** Cursa înregistrată a unui jucător real. Fără ea, adversarul e botul. */
+  opponent?: { name: string; claims: RunClaim[] };
+  onFinish?: (result: { mine: number; theirs: number; ms: number }) => void;
 }
 
 type Who = 'me' | 'bot';
@@ -48,7 +54,10 @@ interface Sim {
   energyAt: number;
   endsAt: number;
   last: number;
-  bot: { target: number | null; progress: number; need: number; frozenUntil: number; nextAttackAt: number };
+  /** clock și delay contează doar pentru o cursă înregistrată: ceasul ei și cât a fost întârziată. */
+  bot: { target: number | null; progress: number; need: number; frozenUntil: number; nextAttackAt: number; clock: number; delay: number };
+  startedAt: number;
+  overAt: number;
   me: { frozenWord: number | null; frozenUntil: number; fogUntil: number };
   banner: Banner | null;
 }
@@ -60,7 +69,9 @@ function newSim(): Sim {
     energyAt: 0,
     endsAt: 0,
     last: 0,
-    bot: { target: null, progress: 0, need: 0, frozenUntil: 0, nextAttackAt: 0 },
+    bot: { target: null, progress: 0, need: 0, frozenUntil: 0, nextAttackAt: 0, clock: 0, delay: 0 },
+    startedAt: 0,
+    overAt: 0,
     me: { frozenWord: null, frozenUntil: 0, fogUntil: 0 },
     banner: null,
   };
@@ -77,7 +88,9 @@ function cellOwners(board: Board, sim: Sim): (Who | null)[] {
   return out;
 }
 
-export function Duel({ puzzle, onHome, onRematch }: Props) {
+export function Duel({ puzzle, onHome, onAgain, againLabel = 'Revanșă', opponent, onFinish }: Props) {
+  const oppName = opponent?.name ?? BOT_NAME;
+  const ghost = useRef(opponent);
   const board = useMemo(() => buildBoard(puzzle), [puzzle]);
   const simRef = useRef<Sim>(newSim());
   const sim = simRef.current;
@@ -145,7 +158,21 @@ export function Duel({ puzzle, onHome, onRematch }: Props) {
       if (s.me.frozenWord !== null && now >= s.me.frozenUntil) s.me.frozenWord = null;
       if (s.banner && now >= s.banner.until) s.banner = null;
 
-      if (now >= s.bot.frozenUntil) {
+      const moveOffTaken = () => {
+        // Dacă adversarul a luat cuvântul la care lucra jucătorul, mută-l pe următorul liber.
+        if (owned(s, live.current.sel.word)) live.current.stepWord(1, (w) => owned(s, w));
+      };
+
+      if (ghost.current && now >= s.bot.frozenUntil) {
+        // Cursă înregistrată: cuvintele apar la momentele la care le-a rezolvat jucătorul real.
+        s.bot.clock += dt;
+        for (const g of ghost.current.claims) {
+          if (g.atMs + s.bot.delay <= s.bot.clock && board.words[g.word] && !owned(s, g.word)) {
+            claim('bot', g.word);
+            moveOffTaken();
+          }
+        }
+      } else if (now >= s.bot.frozenUntil) {
         if (s.bot.target === null || owned(s, s.bot.target)) {
           const free = board.words.filter((w) => !owned(s, w.id));
           const pick = free[Math.floor(Math.random() * free.length)];
@@ -159,13 +186,12 @@ export function Duel({ puzzle, onHome, onRematch }: Props) {
           if (s.bot.progress >= s.bot.need) {
             claim('bot', s.bot.target);
             s.bot.target = null;
-            // Dacă botul a luat cuvântul la care lucra jucătorul, mută-l pe următorul liber.
-            if (owned(s, live.current.sel.word)) live.current.stepWord(1, (w) => owned(s, w));
+            moveOffTaken();
           }
         }
       }
 
-      if (now >= s.bot.nextAttackAt) {
+      if (!ghost.current && now >= s.bot.nextAttackAt) {
         s.bot.nextAttackAt = now + RULES.botAttackMinMs + Math.random() * RULES.botAttackJitterMs;
         const target = live.current.sel.word;
         if (!owned(s, target) && Math.random() < 0.6) {
@@ -178,7 +204,10 @@ export function Duel({ puzzle, onHome, onRematch }: Props) {
         }
       }
 
-      if (now >= s.endsAt || s.claims.length >= board.words.length) setPhase('over');
+      if (now >= s.endsAt || s.claims.length >= board.words.length) {
+        s.overAt = now;
+        setPhase('over');
+      }
       rerender();
     }, 200);
     return () => clearInterval(id);
@@ -188,6 +217,7 @@ export function Duel({ puzzle, onHome, onRematch }: Props) {
     const now = Date.now();
     const s = simRef.current;
     s.last = now;
+    s.startedAt = now;
     s.energyAt = now;
     s.endsAt = now + RULES.durationMs;
     s.bot.nextAttackAt = now + RULES.botAttackMinMs;
@@ -207,12 +237,13 @@ export function Duel({ puzzle, onHome, onRematch }: Props) {
   const attackFreeze = () =>
     spend(RULES.cost.freeze, (s, now) => {
       s.bot.frozenUntil = now + RULES.freezeBotMs;
-      return `L-ai înghețat pe ${BOT_NAME}`;
+      return `L-ai înghețat pe ${oppName}`;
     });
   const attackFog = () =>
     spend(RULES.cost.fog, (s) => {
       s.bot.need += RULES.fogBotMs;
-      return `${BOT_NAME} nu-și mai vede definiția`;
+      s.bot.delay += RULES.fogBotMs;
+      return `${oppName} nu-și mai vede definiția`;
     });
   const attackSteal = () => {
     if (botWords.length === 0) return;
@@ -237,12 +268,24 @@ export function Duel({ puzzle, onHome, onRematch }: Props) {
   const wordOwner = (id: number): Who | undefined => sim.claims.find((c) => c.word === id)?.who;
   const cellTone = (c: number): Tone | undefined => owners[c] ?? (frozenCells.has(c) ? 'frozen' : undefined);
   const skipOwned = (id: number) => owned(sim, id);
+  const finish = useRef(onFinish);
+  finish.current = onFinish;
+  useEffect(() => {
+    if (phase !== 'over') return;
+    const s = simRef.current;
+    finish.current?.({
+      mine: s.claims.filter((c) => c.who === 'me').length,
+      theirs: s.claims.filter((c) => c.who === 'bot').length,
+      ms: s.overAt - s.startedAt,
+    });
+  }, [phase]);
+
   const outcome = mine > theirs ? 'Ai câștigat!' : mine < theirs ? 'Ai pierdut' : 'Egalitate';
 
   return (
     <main className="screen duel dark">
       <div className="duel-slot">
-        <h1 className={sim.banner ? 'duel-title is-hidden' : 'duel-title'}>Duel rapid · contra unui bot</h1>
+        <h1 className={sim.banner ? 'duel-title is-hidden' : 'duel-title'}>{opponent ? `Provocare · contra ${oppName}` : 'Duel rapid · contra unui bot'}</h1>
         {sim.banner && (
           <div className={`banner banner-${sim.banner.tone}`} role="status">
             <span>{sim.banner.text}</span>
@@ -262,10 +305,10 @@ export function Duel({ puzzle, onHome, onRematch }: Props) {
         <div className={`timer${left < 30_000 && phase === 'playing' ? ' is-low' : ''}`}>{formatTime(left)}</div>
         <div className="player player-right">
           <div className="player-info">
-            <span className="player-name name-bot">{botFrozen ? 'înghețat' : BOT_NAME}</span>
+            <span className="player-name name-bot">{botFrozen ? 'înghețat' : oppName}</span>
             <span className="player-score">{theirs}</span>
           </div>
-          <div className={`avatar avatar-bot${botFrozen ? ' is-frozen' : ''}`}>MA</div>
+          <div className={`avatar avatar-bot${botFrozen ? ' is-frozen' : ''}`}>{oppName.slice(0, 2).toUpperCase()}</div>
         </div>
       </header>
 
@@ -316,9 +359,13 @@ export function Duel({ puzzle, onHome, onRematch }: Props) {
       {phase === 'ready' && (
         <div className="overlay" role="dialog" aria-modal="true" aria-labelledby="duel-ready">
           <div className="sheet">
-            <h2 id="duel-ready">Duel rapid</h2>
+            <h2 id="duel-ready">{opponent ? 'Provocare' : 'Duel rapid'}</h2>
             <ul className="rules">
-              <li>Aceeași grilă pentru amândoi. Cine completează primul un cuvânt îl ia.</li>
+              <li>
+                {opponent
+                  ? `Joci contra cursei înregistrate de ${oppName}: cuvintele apar pe grilă exact când au fost rezolvate. Cine completează primul un cuvânt îl ia.`
+                  : 'Aceeași grilă pentru amândoi. Cine completează primul un cuvânt îl ia.'}
+              </li>
               <li>Câștigă cine are mai multe cuvinte după {formatTime(RULES.durationMs)}.</li>
               <li>Fiecare cuvânt luat îți dă energie pentru atacuri: Îngheț, Ceață, Fur.</li>
             </ul>
@@ -343,11 +390,11 @@ export function Duel({ puzzle, onHome, onRematch }: Props) {
               </div>
               <div>
                 <strong>{theirs}</strong>
-                <span>{BOT_NAME}</span>
+                <span>{oppName}</span>
               </div>
             </div>
-            <button className="primary-btn" onClick={onRematch}>
-              Revanșă
+            <button className="primary-btn" onClick={onAgain}>
+              {againLabel}
             </button>
             <button className="secondary-btn" onClick={onHome}>
               Acasă
