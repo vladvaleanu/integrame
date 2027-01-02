@@ -3,7 +3,7 @@ import type { Board } from '../game/board';
 import type { Selection } from '../game/useCrossword';
 
 /** blocked = cuvânt luat de adversar pe grila ta: nu-l mai poți lua și nu-i vezi literele. */
-export type Tone = 'solved' | 'me' | 'bot' | 'frozen' | 'blocked';
+export type Tone = 'solved' | 'me' | 'bot' | 'bot2' | 'frozen' | 'blocked';
 
 interface Props {
   board: Board;

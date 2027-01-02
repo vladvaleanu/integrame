@@ -1353,13 +1353,157 @@ p {
   --small: calc((var(--avail) * 0.32 - (var(--rows) - 1) * 1px) / var(--rows));
 }
 
+/* Trei rânduri: zona adversarilor, bara de scor, zona ta. */
 .arena {
   flex: 1;
   min-height: 0;
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: center;
+  gap: 6px 10px;
+}
+
+.vs {
+  grid-row: 2;
+  grid-column: 1 / -1;
+}
+
+/* culoarea fiecărui jucător, folosită de etichete, contururi și scor */
+.tone-me {
+  --tone: var(--orange);
+  --tone-ink: #12142b;
+}
+
+.tone-bot {
+  --tone: var(--blue);
+  --tone-ink: #ffffff;
+  --tone-text: #7d97ff;
+}
+
+.tone-bot2 {
+  --tone: #8f5bff;
+  --tone-ink: #ffffff;
+  --tone-text: #b89bff;
+}
+
+.cell.letter.t-bot2,
+.cell.def.t-bot2 {
+  background: #8f5bff;
+  color: #ffffff;
+}
+
+/* în trei: două grile micșorate stau una lângă alta, cu eticheta dedesubt */
+.match.is-trio {
+  --avail: calc(100dvh - 384px);
+  --small: min(
+    calc((var(--avail) * 0.32 - (var(--rows) - 1) * 1px) / var(--rows)),
+    calc(((min(100vw, 430px) - 30px) / 2 - 4px - (var(--cols) - 1) * 1px) / var(--cols))
+  );
+}
+
+.is-trio .arena-row.is-mini {
   flex-direction: column;
+  gap: 4px;
+}
+
+.mini-cap {
+  width: 100%;
+  min-height: 30px;
+  display: flex;
+  align-items: center;
   justify-content: center;
   gap: 6px;
+  padding: 3px 8px;
+  border: 2px solid var(--tone);
+  border-radius: 9px;
+  background: var(--surface);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.mini-cap strong {
+  font: 800 13px/1 var(--display);
+  color: var(--tone-text, var(--tone));
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mini-cap span {
+  color: var(--muted);
+}
+
+.vs-rivals {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.is-trio .vs-rivals .vs-score {
+  min-width: 0;
+  font-size: 16px;
+}
+
+.vs-score {
+  color: var(--tone-text, var(--tone));
+}
+
+.ranking {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ranking li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border: 2px solid var(--navy);
+  border-radius: 14px;
+  background: #ffffff;
+}
+
+.ranking .avatar {
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 11px;
+  background: var(--tone);
+  color: var(--tone-ink);
+  font-size: 15px;
+  transform: none;
+}
+
+.ranking-name {
+  flex-grow: 1;
+  min-width: 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.ranking-raids {
+  font-size: 12px;
+  font-weight: 700;
+  color: #4f567a;
+}
+
+.ranking strong {
+  font: 800 22px/1 var(--display);
+}
+
+.setup {
+  gap: 12px;
+  padding-top: 24px;
+}
+
+.setup .challenge-head h1 {
+  font-size: 32px;
 }
 
 .arena-row {
@@ -1401,12 +1545,8 @@ p {
   display: none;
 }
 
-.match .is-focus.is-mine .board {
-  border-color: var(--orange);
-}
-
-.match .is-focus.is-theirs .board {
-  border-color: var(--blue);
+.match .is-focus .board {
+  border-color: var(--tone);
 }
 
 .match.is-frozen .is-focus .board {
@@ -1493,12 +1633,17 @@ p {
   color: #12142b;
 }
 
-.side-them .side-cta {
+.side-cta {
   background: var(--yellow);
 }
 
-.side-me .side-cta {
+.side-card.tone-me .side-cta {
   background: var(--orange);
+}
+
+.side-card .avatar {
+  background: var(--tone);
+  color: var(--tone-ink);
 }
 
 /* bara dintre grile: scor, ceas și cine conduce */
@@ -1515,16 +1660,6 @@ p {
   font: 800 26px/1 var(--display);
   font-variant-numeric: tabular-nums;
   animation: pop 320ms;
-}
-
-.vs-me {
-  color: var(--orange);
-  text-align: left;
-}
-
-.vs-them {
-  color: #7d97ff;
-  text-align: right;
 }
 
 .vs-bar {

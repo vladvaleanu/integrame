@@ -65,12 +65,26 @@ export function DuelSetup({ onStart, onHome }: SetupProps) {
   };
 
   return (
-    <main className="screen challenge">
+    <main className="screen challenge setup">
       <header className="challenge-head">
         <p className="eyebrow">Duel</p>
         <h1>Configurează duelul</h1>
-        <p>Fiecare primește o grilă nouă, generată pe loc. Rezolvi pe a ta și ataci pe a adversarului.</p>
+        <p>Fiecare primește o grilă nouă, generată pe loc. Rezolvi pe a ta și ataci pe ale celorlalți.</p>
       </header>
+
+      <fieldset className="choices">
+        <legend>Jucători</legend>
+        <div className="choice-row">
+          <button className="choice" aria-pressed={settings.players === 2} onClick={() => setSettings((s) => ({ ...s, players: 2 }))}>
+            <strong>Duel în 2</strong>
+            <span>unu la unu</span>
+          </button>
+          <button className="choice" aria-pressed={settings.players === 3} onClick={() => setSettings((s) => ({ ...s, players: 3 }))}>
+            <strong>Duel în 3</strong>
+            <span>toți contra toți</span>
+          </button>
+        </div>
+      </fieldset>
 
       <fieldset className="choices">
         <legend>Mărimea grilelor</legend>
@@ -112,10 +126,10 @@ export function DuelSetup({ onStart, onHome }: SetupProps) {
       <NameField value={name} onChange={setName} />
 
       <button className="primary-btn push-down" onClick={() => start(false)}>
-        Invită un prieten
+        {settings.players === 3 ? 'Invită doi prieteni' : 'Invită un prieten'}
       </button>
       <button className="secondary-btn" onClick={() => start(true)}>
-        Joacă cu un bot
+        {settings.players === 3 ? 'Joacă cu doi boți' : 'Joacă cu un bot'}
       </button>
       <button className="secondary-btn" onClick={onHome}>
         Acasă

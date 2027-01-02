@@ -1,10 +1,12 @@
-// Dueluri live: doi jucători, fiecare cu grila lui, în același timp.
+// Dueluri live: doi sau trei jucători, fiecare cu grila lui, în același timp.
 //
 // Reguli:
 //   - fiecare jucător primește o grilă generată, diferită de a adversarului;
 //   - un cuvânt rezolvat pe grila ta aduce POINTS.own puncte;
-//   - un cuvânt rezolvat pe grila adversarului („atac”) aduce POINTS.raid puncte
-//     și îl blochează: adversarul nu-l mai poate lua și nu-i vede literele;
+//   - un cuvânt rezolvat pe grila altcuiva („atac”) aduce POINTS.raid puncte
+//     și îl blochează: stăpânul grilei nu-l mai poate lua și nu-i vede literele;
+//   - Îngheț, Ceață și Fur au o țintă: jucătorul pe a cărui grilă ești sau, dacă
+//     ești pe grila ta, cel care conduce;
 //   - puterile se plătesc cu energie, câștigată din cuvinte și din timp.
 //
 // Camerele trăiesc în memoria procesului. E suficient pentru un singur server;
@@ -33,7 +35,7 @@ const RULES = {
   /** Cât are un jucător deconectat ca să revină înainte să piardă meciul. */
   graceMs: 20_000,
   overTtlMs: 5 * 60_000,
-  bot: { name: 'mara_bot', moveMinMs: 9_000, moveJitterMs: 7_000, raidChance: 0.25, powerMinMs: 18_000, powerJitterMs: 12_000 },
+  bot: { names: ['mara_bot', 'radu_bot'], moveMinMs: 9_000, moveJitterMs: 7_000, raidChance: 0.25, powerMinMs: 18_000, powerJitterMs: 12_000 },
 };
 const DURATIONS = [120_000, 180_000, 300_000];
 
@@ -52,7 +54,7 @@ function send(ws, msg) {
 }
 
 function scores(room) {
-  const out = [0, 0];
+  const out = room.players.map(() => 0);
   for (const c of room.claims) out[c.who] += c.who === c.board ? RULES.points.own : RULES.points.raid;
   return out;
 }
@@ -64,7 +66,8 @@ function snapshot(room, now, full) {
     room: room.id,
     phase: room.phase,
     settings: room.settings,
-    players: room.players.map((p) => ({ name: p.name, online: p.bot || p.ws !== null })),
+    seats: room.settings.players,
+    players: room.players.map((p) => ({ name: p.name, online: p.bot || p.ws !== null, out: p.out })),
     claims: room.claims,
     scores: scores(room),
     energy: room.players.map((p) => p.energy),
@@ -82,11 +85,22 @@ function broadcast(room, full = false) {
   for (const p of room.players) send(p.ws, snap);
 }
 
-function finish(room, reason, winner) {
+/** Cine conduce dintre jucătorii dați (indici). La egalitate, unul la întâmplare. */
+function leaderOf(room, indexes) {
   const s = scores(room);
+  const best = Math.max(...indexes.map((i) => s[i]));
+  const top = indexes.filter((i) => s[i] === best);
+  return top[Math.floor(Math.random() * top.length)];
+}
+
+function finish(room, reason) {
+  const s = scores(room);
+  const inGame = room.players.map((_, i) => i).filter((i) => !room.players[i].out);
+  const best = Math.max(...inGame.map((i) => s[i]));
+  const top = inGame.filter((i) => s[i] === best);
   room.phase = 'over';
   room.reason = reason;
-  room.winner = winner ?? (s[0] === s[1] ? null : s[0] > s[1] ? 0 : 1);
+  room.winner = top.length === 1 ? top[0] : null; // egalitate în frunte: niciun câștigător
   room.overAt = Date.now();
 }
 
@@ -94,26 +108,30 @@ const openWords = (room, board) => room.puzzles[board].words.map((_, i) => i).fi
 
 /** Un jucător ia un cuvânt de pe o grilă. Întoarce un cod dacă a fost refuzat. */
 function doClaim(room, index, board, word) {
-  if (room.phase !== 'playing' || !int(board, 0, 1) || !int(word, 0, room.puzzles[board].words.length - 1)) return 'invalid';
+  if (room.phase !== 'playing' || !int(board, 0, room.players.length - 1) || !int(word, 0, room.puzzles[board].words.length - 1)) return 'invalid';
   if (room.claims.some((c) => c.board === board && c.word === word)) return 'taken';
   if (board !== index && Date.now() < room.shieldUntil[board]) return 'shielded';
   room.claims.push({ board, word, who: index });
   const me = room.players[index];
   me.energy = Math.min(RULES.maxEnergy, me.energy + 1);
-  if (room.claims.length >= room.puzzles[0].words.length + room.puzzles[1].words.length) finish(room, 'all');
+  if (room.claims.length >= room.puzzles.reduce((n, p) => n + p.words.length, 0)) finish(room, 'all');
   return null;
 }
 
-function doAttack(room, index, kind) {
+function doAttack(room, index, kind, wanted) {
   const cost = RULES.cost[kind];
   const me = room.players[index];
-  const other = room.players[1 - index];
   if (room.phase !== 'playing' || !room.settings.attacks || cost === undefined || me.energy < cost) return false;
   const now = Date.now();
+  const rivals = room.players.map((_, i) => i).filter((i) => i !== index && !room.players[i].out);
+  if (rivals.length === 0) return false;
+  // Ținta: cea cerută de client, dacă e un adversar încă în joc; altfel liderul.
+  const target = rivals.includes(wanted) ? wanted : leaderOf(room, rivals);
+  const other = room.players[target];
 
   if (kind === 'steal') {
-    // Furi un cuvânt pe care adversarul l-a rezolvat pe grila lui: devine atacul tău.
-    const theirs = room.claims.filter((c) => c.who === 1 - index && c.board === 1 - index);
+    // Furi un cuvânt pe care ținta l-a rezolvat pe grila ei: devine atacul tău.
+    const theirs = room.claims.filter((c) => c.who === target && c.board === target);
     if (theirs.length === 0) return false;
     theirs[Math.floor(Math.random() * theirs.length)].who = index;
   } else if (kind === 'shield') {
@@ -128,7 +146,7 @@ function doAttack(room, index, kind) {
     }
   }
   me.energy -= cost;
-  send(me.ws, { t: 'did', kind, to: other.name });
+  send(me.ws, { t: 'did', kind, to: kind === 'shield' ? me.name : other.name });
   return true;
 }
 
@@ -139,11 +157,13 @@ function botTurn(room, index, now) {
 
   if (now >= bot.nextMoveAt) {
     bot.nextMoveAt = now + RULES.bot.moveMinMs + Math.random() * RULES.bot.moveJitterMs;
-    const raidable = now >= room.shieldUntil[1 - index] ? openWords(room, 1 - index) : [];
+    // Atacă o grilă străină fără scut, aleasă la întâmplare; altfel lucrează pe a lui.
+    const targets = room.players.map((_, i) => i).filter((i) => i !== index && now >= room.shieldUntil[i] && openWords(room, i).length > 0);
     const own = openWords(room, index);
-    const raid = raidable.length > 0 && (own.length === 0 || Math.random() < RULES.bot.raidChance);
-    const list = raid ? raidable : own;
-    if (list.length) doClaim(room, index, raid ? 1 - index : index, list[Math.floor(Math.random() * list.length)]);
+    const raid = targets.length > 0 && (own.length === 0 || Math.random() < RULES.bot.raidChance);
+    const board = raid ? targets[Math.floor(Math.random() * targets.length)] : index;
+    const list = openWords(room, board);
+    if (list.length) doClaim(room, index, board, list[Math.floor(Math.random() * list.length)]);
   }
 
   if (room.phase === 'playing' && now >= bot.nextPowerAt) {
@@ -184,8 +204,12 @@ function tick() {
       });
     }
     if (room.phase === 'playing') {
-      const gone = room.players.findIndex((p) => !p.bot && p.ws === null && now - p.leftAt > RULES.graceMs);
-      if (gone !== -1) finish(room, 'left', 1 - gone);
+      // Cine lipsește prea mult iese din meci. Meciul continuă cât timp rămân cel puțin doi.
+      for (const p of room.players) {
+        if (!p.bot && !p.out && p.ws === null && now - p.leftAt > RULES.graceMs) p.out = true;
+      }
+      const inGame = room.players.filter((p) => !p.out).length;
+      if (inGame < 2) finish(room, 'left');
       else if (now >= room.endAt) finish(room, 'time');
     }
     broadcast(room);
@@ -193,18 +217,19 @@ function tick() {
 }
 
 function newPlayer(name, ws, bot = false) {
-  return { name, token: newId(12), ws, bot, energy: RULES.startEnergy, energyAt: 0, leftAt: 0, frozenUntil: 0, nextMoveAt: 0, nextPowerAt: 0 };
+  return { name, token: newId(12), ws, bot, out: false, energy: RULES.startEnergy, energyAt: 0, leftAt: 0, frozenUntil: 0, nextMoveAt: 0, nextPowerAt: 0 };
 }
 
 /**
  * Leagă duelurile live de un server HTTP existent, pe calea /ws.
- * @param makePuzzles (size) => [grila gazdei, grila invitatului]
+ * @param makePuzzles (size, count) => câte o grilă pentru fiecare jucător, fără cuvinte comune
  */
 export function attachLive(httpServer, makePuzzles) {
   const handlers = {
     create(ws, m) {
       const s = m.settings && typeof m.settings === 'object' ? m.settings : {};
       const settings = {
+        players: s.players === 3 ? 3 : 2,
         size: SIZES.includes(s.size) ? s.size : 8,
         durationMs: DURATIONS.includes(s.durationMs) ? s.durationMs : 180_000,
         attacks: s.attacks !== false,
@@ -212,11 +237,11 @@ export function attachLive(httpServer, makePuzzles) {
       const room = {
         id: newId(5),
         settings,
-        puzzles: makePuzzles(settings.size),
+        puzzles: makePuzzles(settings.size, settings.players),
         phase: 'lobby',
         players: [newPlayer(cleanName(m.name), ws)],
         claims: [],
-        shieldUntil: [0, 0],
+        shieldUntil: Array(settings.players).fill(0),
         createdAt: Date.now(),
         startAt: 0,
         endAt: 0,
@@ -225,7 +250,8 @@ export function attachLive(httpServer, makePuzzles) {
         reason: null,
       };
       if (m.bot === true) {
-        room.players.push(newPlayer(RULES.bot.name, null, true));
+        // Locurile libere se umplu cu boți și meciul pornește imediat.
+        while (room.players.length < settings.players) room.players.push(newPlayer(RULES.bot.names[room.players.length - 1], null, true));
         room.phase = 'countdown';
         room.startAt = Date.now() + RULES.countdownMs;
       }
@@ -238,19 +264,22 @@ export function attachLive(httpServer, makePuzzles) {
     peek(ws, m) {
       const room = rooms.get(m.room);
       if (!room) return send(ws, { t: 'error', code: 'not_found' });
-      send(ws, { t: 'peek', host: room.players[0].name, settings: room.settings, open: room.phase === 'lobby' && room.players.length < 2 });
+      send(ws, { t: 'peek', host: room.players[0].name, names: room.players.map((p) => p.name), settings: room.settings, open: room.phase === 'lobby' && room.players.length < room.settings.players });
     },
 
     join(ws, m) {
       const room = rooms.get(m.room);
       if (!room) return send(ws, { t: 'error', code: 'not_found' });
-      if (room.phase !== 'lobby' || room.players.length >= 2) return send(ws, { t: 'error', code: 'full' });
+      if (room.phase !== 'lobby' || room.players.length >= room.settings.players) return send(ws, { t: 'error', code: 'full' });
       const player = newPlayer(cleanName(m.name), ws);
-      room.players.push(player);
-      room.phase = 'countdown';
-      room.startAt = Date.now() + RULES.countdownMs;
-      ws.seat = { room: room.id, index: 1 };
-      send(ws, { t: 'joined', room: room.id, token: player.token, you: 1 });
+      const index = room.players.push(player) - 1;
+      // Meciul pornește când s-au ocupat toate locurile.
+      if (room.players.length === room.settings.players) {
+        room.phase = 'countdown';
+        room.startAt = Date.now() + RULES.countdownMs;
+      }
+      ws.seat = { room: room.id, index };
+      send(ws, { t: 'joined', room: room.id, token: player.token, you: index });
       broadcast(room, true);
     },
 
@@ -274,7 +303,7 @@ export function attachLive(httpServer, makePuzzles) {
     },
 
     attack(ws, m, room, index) {
-      if (doAttack(room, index, m.kind)) broadcast(room);
+      if (doAttack(room, index, m.kind, m.target)) broadcast(room);
     },
   };
 

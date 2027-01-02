@@ -41,10 +41,14 @@ const store = await createStore(process.env.DATABASE_URL);
 const bank = await createWordBank(store);
 const api = createApi(store, bank, process.env.ADMIN_PASSWORD);
 
-/** Două grile pentru un duel, fără cuvinte comune. */
-function duelPuzzles(size) {
-  const first = generatePuzzle(bank.words(), size);
-  return [first, generatePuzzle(bank.words(), size, new Set(first.words.map((w) => w.answer)))];
+/** Câte o grilă pentru fiecare jucător al unui duel, fără cuvinte comune între ele. */
+function duelPuzzles(size, count) {
+  const used = new Set();
+  return Array.from({ length: count }, () => {
+    const puzzle = generatePuzzle(bank.words(), size, used);
+    for (const w of puzzle.words) used.add(w.answer);
+    return puzzle;
+  });
 }
 
 const server = createServer(async (req, res) => {

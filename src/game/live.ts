@@ -4,7 +4,7 @@ import type { Puzzle } from './board';
 
 export type LivePhase = 'lobby' | 'countdown' | 'playing' | 'over';
 
-/** Un cuvânt luat: de pe ce grilă și de cine (0 = gazda, 1 = invitatul). */
+/** Un cuvânt luat: de pe grila cui și de cine (indici de jucător; 0 e gazda). */
 export interface Claim {
   board: number;
   word: number;
@@ -16,7 +16,10 @@ export interface LiveState {
   room: string;
   phase: LivePhase;
   settings: DuelSettings;
-  players: { name: string; online: boolean }[];
+  /** Câte locuri are camera. Meciul pornește când s-au ocupat toate. */
+  seats: number;
+  /** `out`: a lipsit prea mult și a ieșit din meci. */
+  players: { name: string; online: boolean; out: boolean }[];
   claims: Claim[];
   scores: number[];
   energy: number[];
@@ -35,7 +38,7 @@ export type AttackKind = 'freeze' | 'fog' | 'shield' | 'steal';
 export type ServerMsg =
   | ({ t: 'state' } & LiveState)
   | { t: 'joined'; room: string; token: string; you: number }
-  | { t: 'peek'; host: string; settings: DuelSettings; open: boolean }
+  | { t: 'peek'; host: string; names: string[]; settings: DuelSettings; open: boolean }
   | { t: 'hit'; kind: 'freeze' | 'fog'; ms: number; by: string }
   | { t: 'did'; kind: AttackKind; to: string }
   | { t: 'note'; code: 'shielded' }
@@ -47,7 +50,8 @@ export type ClientMsg =
   | { t: 'join'; room: string; name: string }
   | { t: 'rejoin'; room: string; token: string }
   | { t: 'claim'; board: number; word: number }
-  | { t: 'attack'; kind: AttackKind };
+  /** `target`: jucătorul vizat. Fără el, serverul îl alege pe cel care conduce. */
+  | { t: 'attack'; kind: AttackKind; target?: number };
 
 export const liveUrl = (room: string) => `${location.origin}/d/${room}`;
 

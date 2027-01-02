@@ -20,9 +20,13 @@ function devApi(): Plugin {
       // În dezvoltare, adminul merge doar dacă pornești serverul cu ADMIN_PASSWORD setat.
       const api = createApi(store, bank, process.env.ADMIN_PASSWORD);
       if (server.httpServer) {
-        attachLive(server.httpServer, (size: number) => {
-          const first = generatePuzzle(bank.words(), size);
-          return [first, generatePuzzle(bank.words(), size, new Set(first.words.map((w: { answer: string }) => w.answer)))];
+        attachLive(server.httpServer, (size: number, count: number) => {
+          const used = new Set<string>();
+          return Array.from({ length: count }, () => {
+            const puzzle = generatePuzzle(bank.words(), size, used);
+            for (const w of puzzle.words) used.add(w.answer);
+            return puzzle;
+          });
         });
       }
       server.middlewares.use((req, res, next) => {

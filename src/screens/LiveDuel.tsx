@@ -111,7 +111,11 @@ export function LiveDuel({ entry, onHome }: Props) {
         <header className="challenge-head">
           <p className="eyebrow">{describeSettings(peek.settings)}</p>
           <h1>{peek.host} te invită la duel</h1>
-          <p>{peek.open ? 'Fiecare primește grila lui. Rezolvi pe a ta, ataci pe a adversarului. Meciul pornește imediat ce intri.' : ERRORS.full}</p>
+          <p>
+            {peek.open
+              ? `Fiecare primește grila lui. Rezolvi pe a ta, ataci pe ale celorlalți. ${peek.names.length} din ${peek.settings.players} au intrat; meciul pornește când sunteți toți.`
+              : ERRORS.full}
+          </p>
         </header>
         {peek.open && (
           <>
@@ -133,13 +137,13 @@ export function LiveDuel({ entry, onHome }: Props) {
       <>
         <header className="challenge-head">
           <p className="eyebrow">{describeSettings(snap.settings)}</p>
-          <h1>Trimite linkul</h1>
-          <p>Meciul pornește singur, pentru amândoi, în clipa în care prietenul intră.</p>
+          <h1>{you === 0 ? 'Trimite linkul' : 'Ești în cameră'}</h1>
+          <p>Meciul pornește singur, pentru toți, în clipa în care s-au ocupat toate locurile.</p>
         </header>
         <ShareLink url={liveUrl(snap.room)} text="Hai la un duel de integrame. Te aștept în cameră." cta="Trimite invitația" />
         <div className="waiting" role="status">
           <span className="waiting-dot" />
-          Se așteaptă adversarul…
+          {snap.players.length} din {snap.seats} au intrat: {snap.players.map((p) => p.name).join(', ')}
         </div>
       </>,
       'Renunță',
@@ -162,10 +166,10 @@ interface BoardLook {
 }
 
 /**
- * Pe grila ta, cuvintele luate de adversar sunt blocate și rămân ascunse.
- * Pe grila adversarului vezi tot ce s-a rezolvat, de oricare dintre voi.
+ * Pe grila ta, cuvintele luate de alții sunt blocate și rămân ascunse.
+ * Pe grilele celorlalți vezi tot ce s-a rezolvat, de oricine.
  */
-function lookAt(board: Board, claims: Claim[], boardIndex: number, you: number): BoardLook {
+function lookAt(board: Board, claims: Claim[], boardIndex: number, you: number, colorOf: (who: number) => Tone): BoardLook {
   const mine = boardIndex === you;
   const owner = new Map(claims.map((c) => [c.word, c.who]));
   const hidden = (who: number) => mine && who !== you;
@@ -178,7 +182,7 @@ function lookAt(board: Board, claims: Claim[], boardIndex: number, you: number):
     if (cell.kind !== 'letter' || revealed[i] !== undefined) return false;
     return cell.words.every((w) => owner.has(w)) && cell.words.some((w) => hidden(owner.get(w)!));
   });
-  const tones = board.cells.map((_, i): Tone | undefined => (revealed[i] !== undefined ? (revealed[i] === you ? 'me' : 'bot') : blocked[i] ? 'blocked' : undefined));
+  const tones = board.cells.map((_, i): Tone | undefined => (revealed[i] !== undefined ? colorOf(revealed[i]!) : blocked[i] ? 'blocked' : undefined));
   return { owner, revealed, blocked, tones };
 }
 
@@ -196,18 +200,23 @@ interface MatchProps {
 type Controls = { typeLetter: (ch: string) => boolean; backspace: () => void };
 
 /**
- * Arena: grila adversarului sus, a ta jos, scorul și ceasul între ele.
- * Grila pe care lucrezi e mare; cealaltă rămâne la vedere, micșorată, și o aduci în față cu o atingere.
+ * Arena: grilele adversarilor sus, a ta jos, scorul și ceasul între ele.
+ * Grila pe care lucrezi e mare; celelalte rămân la vedere, micșorate, și le aduci în față cu o atingere.
+ * Merge la fel cu doi sau cu trei jucători.
  */
 function Match({ boards, snap, you, send, event, onHome }: MatchProps) {
-  const them = 1 - you;
   const playing = snap.phase === 'playing';
+  const rivals = boards.map((_, i) => i).filter((i) => i !== you);
+  const trio = boards.length > 2;
+  // Culoarea fiecărui jucător: tu ești portocaliu, adversarii albastru și mov.
+  const colorOf = (who: number): Tone => (who === you ? 'me' : rivals.indexOf(who) === 0 ? 'bot' : 'bot2');
+
   const [active, setActive] = useState(you);
   const [hit, setHit] = useState({ frozenUntil: 0, fogUntil: 0 });
   const [banner, setBanner] = useState<{ text: string; tone: 'ice' | 'fog' | 'good'; until: number } | null>(null);
   const [shake, setShake] = useState(false);
   const [clueSlot, setClueSlot] = useState<HTMLDivElement | null>(null);
-  const controls = useRef<(Controls | null)[]>([null, null]);
+  const controls = useRef<(Controls | null)[]>(boards.map(() => null));
 
   // Ceasul și bannerele se redesenează local, între două mesaje de la server.
   const [, rerender] = useReducer((n: number) => n + 1, 0);
@@ -228,7 +237,7 @@ function Match({ boards, snap, you, send, event, onHome }: MatchProps) {
       setHit((h) => ({ ...h, fogUntil: t + msg.ms }));
       setBanner({ text: `${msg.by} ți-a ascuns definițiile`, tone: 'fog', until: t + msg.ms });
     } else if (msg.t === 'note') {
-      setBanner({ text: 'Grila adversarului are scut', tone: 'ice', until: t + 2000 });
+      setBanner({ text: 'Grila aceasta are scut', tone: 'ice', until: t + 2000 });
     } else {
       const text = { freeze: `Îngheț trimis: ${msg.to}`, fog: `I-ai ascuns definițiile: ${msg.to}`, shield: 'Scut pornit pe grila ta', steal: `Ai furat un cuvânt de la ${msg.to}` }[msg.kind];
       setBanner({ text, tone: 'good', until: t + 2500 });
@@ -237,8 +246,7 @@ function Match({ boards, snap, you, send, event, onHome }: MatchProps) {
 
   // Punctele câștigate sar din bara de scor; un atac primit zguduie grila ta.
   const myScore = snap.scores[you] ?? 0;
-  const theirScore = snap.scores[them] ?? 0;
-  const raidsOnMe = snap.claims.filter((c) => c.board === you && c.who === them).length;
+  const raidsOnMe = snap.claims.filter((c) => c.board === you && c.who !== you).length;
   const seen = useRef({ score: myScore, raids: raidsOnMe });
   const [delta, setDelta] = useState<{ value: number; key: number } | null>(null);
   const [raided, setRaided] = useState(0);
@@ -253,67 +261,69 @@ function Match({ boards, snap, you, send, event, onHome }: MatchProps) {
   const frozen = playing && now < hit.frozenUntil;
   const fogged = playing && now < hit.fogUntil;
   const shield = snap.shieldMs.map((ms) => Math.max(0, ms - since));
-  const looks = boards.map((b, i) => lookAt(b, snap.claims.filter((c) => c.board === i), i, you));
+  const looks = boards.map((b, i) => lookAt(b, snap.claims.filter((c) => c.board === i), i, you, colorOf));
   const left = playing ? snap.leftMs - since : snap.leftMs;
   const countdown = snap.phase === 'countdown' ? Math.max(1, Math.ceil((snap.startsInMs - since) / 1000)) : 0;
   const energy = snap.energy[you] ?? 0;
-  const opponent = snap.players[them];
   const liveBanner = banner && now < banner.until ? banner : null;
-  const stealable = snap.claims.some((c) => c.who === them && c.board === them);
+  const nameOf = (i: number) => (snap.players[i]?.out ? 'a ieșit' : snap.players[i]?.online ? snap.players[i].name : 'deconectat');
+  const initials = (i: number) => (i === you ? 'TU' : (snap.players[i]?.name ?? '?').slice(0, 2).toUpperCase());
+  // Puterile cu țintă lovesc jucătorul pe a cărui grilă ești; de pe grila ta, serverul alege liderul.
+  const target = active !== you ? active : undefined;
+  const stealable = snap.claims.some((c) => (target === undefined ? c.who !== you : c.who === target) && c.who === c.board);
+  const total = snap.scores.reduce((a, b) => a + b, 0);
+  // Bara dintre grile: cât din ea e a ta. Pornește de la o parte egală.
+  const share = Math.round(((myScore + 10) / (total + 10 * boards.length)) * 100);
+  const ranking = boards.map((_, i) => i).sort((a, b) => (snap.scores[b] ?? 0) - (snap.scores[a] ?? 0));
   const outcome = snap.winner === null ? 'Egalitate' : snap.winner === you ? 'Ai câștigat!' : 'Ai pierdut';
-  // Bara dintre grile: cât din ea e a ta. Pornește de la jumătate.
-  const share = Math.round(((myScore + 10) / (myScore + theirScore + 20)) * 100);
 
   const onLetter = (ch: string) => {
     if (!controls.current[active]?.typeLetter(ch) && playing) setShake(true);
   };
 
-  /** Cartea de lângă grila micșorată: cine e, cât a rezolvat, ce se întâmplă dacă o atingi. */
+  /** Ce stă lângă (sau sub) o grilă micșorată: cine e, cât are, ce se întâmplă dacă o atingi. */
   const card = (index: number) => {
     const mine = index === you;
     const done = looks[index].owner.size;
-    const total = boards[index].words.length;
+    const words = boards[index].words.length;
+    const cta = shield[index] > 0 ? `Scut ${Math.ceil(shield[index] / 1000)}s` : mine ? 'Înapoi la grila ta' : 'Atacă: +15';
+    if (trio) {
+      return (
+        <button className={`mini-cap tone-${colorOf(index)}`} onClick={() => setActive(index)}>
+          <strong>{mine ? 'Grila ta' : nameOf(index)}</strong>
+          <span>{shield[index] > 0 ? cta : mine ? `${done} din ${words}` : `${snap.scores[index]} p · atacă`}</span>
+        </button>
+      );
+    }
     return (
-      <button className={`side-card ${mine ? 'side-me' : 'side-them'}`} onClick={() => setActive(index)}>
+      <button className={`side-card tone-${colorOf(index)}`} onClick={() => setActive(index)}>
         <span className="side-top">
-          <span className={`avatar ${mine ? 'avatar-me' : 'avatar-bot'}`}>{mine ? 'TU' : (opponent?.name ?? '?').slice(0, 2).toUpperCase()}</span>
+          <span className="avatar">{initials(index)}</span>
           <span className="side-name">
-            <strong>{mine ? 'Grila ta' : opponent?.online ? opponent.name : 'deconectat'}</strong>
+            <strong>{mine ? 'Grila ta' : nameOf(index)}</strong>
             <span>
-              {done} din {total} cuvinte luate
+              {done} din {words} cuvinte luate
             </span>
           </span>
         </span>
-        <span className="side-cta">{shield[index] > 0 ? `Scut ${Math.ceil(shield[index] / 1000)}s` : mine ? 'Înapoi la grila ta' : 'Atacă: +15 pe cuvânt'}</span>
+        <span className="side-cta">{mine || shield[index] > 0 ? cta : 'Atacă: +15 pe cuvânt'}</span>
       </button>
     );
   };
 
-  const pane = (index: number) => (
-    <BoardPane
-      board={boards[index]}
-      index={index}
-      look={looks[index]}
-      raid={index !== you}
-      active={active === index}
-      canType={playing && !frozen && active === index && !(index !== you && shield[index] > 0)}
-      lockedText={fogged ? 'Ceață! Definițiile revin imediat.' : index !== you && shield[index] > 0 ? `Scut activ: grila e protejată încă ${Math.ceil(shield[index] / 1000)}s` : undefined}
-      playing={playing}
-      send={send}
-      controls={controls}
-      focus={() => setActive(index)}
-      card={card(index)}
-      clueSlot={clueSlot}
-      jolt={index === you ? raided : 0}
-      shake={shake && active === index}
-      onShakeEnd={() => setShake(false)}
-    />
-  );
+  // Zona de sus e a adversarilor, cea de jos e a ta. Grila mare ocupă zona ei întreagă,
+  // iar cele micșorate își împart cealaltă zonă. Toate rămân montate, ca să nu piardă ce ai tastat.
+  const minis = boards.map((_, i) => i).filter((i) => i !== active);
+  const place = (index: number): CSSProperties => {
+    const bigRow = active === you ? 3 : 1;
+    if (index === active) return { gridRow: bigRow, gridColumn: '1 / -1' };
+    return { gridRow: bigRow === 3 ? 1 : 3, gridColumn: trio ? minis.indexOf(index) + 1 : '1 / -1' };
+  };
 
   const arenaVars = { '--rows': boards[0].puzzle.rows, '--cols': boards[0].puzzle.cols } as CSSProperties;
 
   return (
-    <main className={`screen duel dark match${frozen ? ' is-frozen' : ''}`} style={arenaVars}>
+    <main className={`screen duel dark match${trio ? ' is-trio' : ''}${frozen ? ' is-frozen' : ''}`} style={arenaVars}>
       {liveBanner && (
         <div className={`banner banner-float banner-${liveBanner.tone}`} role="status">
           <span>{liveBanner.text}</span>
@@ -322,18 +332,44 @@ function Match({ boards, snap, you, send, event, onHome }: MatchProps) {
       )}
 
       <div className="arena">
-        {pane(them)}
+        {boards.map((board, index) => (
+          <BoardPane
+            key={index}
+            board={board}
+            index={index}
+            look={looks[index]}
+            raid={index !== you}
+            toneOf={colorOf}
+            active={active === index}
+            canType={playing && !frozen && active === index && !(index !== you && shield[index] > 0)}
+            lockedText={fogged ? 'Ceață! Definițiile revin imediat.' : index !== you && shield[index] > 0 ? `Scut activ: grila e protejată încă ${Math.ceil(shield[index] / 1000)}s` : undefined}
+            playing={playing}
+            send={send}
+            controls={controls}
+            focus={() => setActive(index)}
+            card={card(index)}
+            clueSlot={clueSlot}
+            jolt={index === you ? raided : 0}
+            shake={shake && active === index}
+            onShakeEnd={() => setShake(false)}
+            style={place(index)}
+          />
+        ))}
 
-        <div className="vs" aria-label={`Scor: tu ${myScore}, ${opponent?.name} ${theirScore}`}>
-          <span key={`m${myScore}`} className="vs-score vs-me">
+        <div className="vs" aria-label={`Scor: ${boards.map((_, i) => `${i === you ? 'tu' : snap.players[i]?.name} ${snap.scores[i]}`).join(', ')}`}>
+          <span key={`m${myScore}`} className="vs-score tone-me">
             {myScore}
           </span>
           <div className="vs-bar">
             <span className="vs-fill" style={{ width: `${share}%` }} />
             <h1 className={`timer${left < 30_000 && playing ? ' is-low' : ''}`}>{formatTime(left)}</h1>
           </div>
-          <span key={`t${theirScore}`} className="vs-score vs-them">
-            {theirScore}
+          <span className="vs-rivals">
+            {rivals.map((i) => (
+              <span key={`${i}-${snap.scores[i]}`} className={`vs-score tone-${colorOf(i)}`}>
+                {snap.scores[i]}
+              </span>
+            ))}
           </span>
           {delta && (
             <span key={delta.key} className="vs-delta" aria-hidden="true">
@@ -341,8 +377,6 @@ function Match({ boards, snap, you, send, event, onHome }: MatchProps) {
             </span>
           )}
         </div>
-
-        {pane(you)}
       </div>
 
       <div className="clue-slot" ref={setClueSlot} />
@@ -353,7 +387,7 @@ function Match({ boards, snap, you, send, event, onHome }: MatchProps) {
             key={p.kind}
             className={`attack attack-${p.kind}`}
             disabled={!playing || energy < p.cost || (p.kind === 'steal' && !stealable) || (p.kind === 'shield' && shield[you] > 0)}
-            onClick={() => send({ t: 'attack', kind: p.kind })}
+            onClick={() => send({ t: 'attack', kind: p.kind, target })}
           >
             <span className="attack-name">{p.name}</span>
             <span className="attack-cost">{p.cost} energie</span>
@@ -373,9 +407,14 @@ function Match({ boards, snap, you, send, event, onHome }: MatchProps) {
       {snap.phase === 'countdown' && (
         <div className="overlay overlay-center" role="status">
           <div className="countdown">
-            <span>Adversar: {opponent?.name}</span>
+            <span>
+              {trio ? 'Adversari' : 'Adversar'}: {rivals.map((i) => snap.players[i]?.name).join(', ')}
+            </span>
             <strong key={countdown}>{countdown}</strong>
-            <span>Pe grila ta: 10 puncte pe cuvânt. Pe grila adversarului: 15, și cuvântul i se blochează.</span>
+            <span>
+              Pe grila ta: 10 puncte pe cuvânt. Pe grila altcuiva: 15, și cuvântul i se blochează.
+              {trio && ' Puterile lovesc jucătorul pe a cărui grilă ești; de pe grila ta, pe cel care conduce.'}
+            </span>
           </div>
         </div>
       )}
@@ -384,21 +423,17 @@ function Match({ boards, snap, you, send, event, onHome }: MatchProps) {
         <div className="overlay" role="dialog" aria-modal="true" aria-labelledby="live-over">
           <div className="sheet">
             <h2 id="live-over">{outcome}</h2>
-            {snap.reason === 'left' && <p className="sheet-note">{snap.winner === you ? 'Adversarul a ieșit din meci.' : 'Ai fost deconectat prea mult timp.'}</p>}
-            <div className="sheet-stats">
-              <div>
-                <strong>{myScore}</strong>
-                <span>punctele tale</span>
-              </div>
-              <div>
-                <strong>{theirScore}</strong>
-                <span>{opponent?.name}</span>
-              </div>
-              <div>
-                <strong>{snap.claims.filter((c) => c.who === you && c.board !== you).length}</strong>
-                <span>atacuri reușite</span>
-              </div>
-            </div>
+            {snap.reason === 'left' && <p className="sheet-note">{snap.winner === you ? 'Ceilalți au ieșit din meci.' : 'Ai fost deconectat prea mult timp.'}</p>}
+            <ol className="ranking">
+              {ranking.map((i) => (
+                <li key={i} className={`tone-${colorOf(i)}`}>
+                  <span className="avatar">{initials(i)}</span>
+                  <span className="ranking-name">{i === you ? 'Tu' : snap.players[i]?.name}</span>
+                  <span className="ranking-raids">{snap.claims.filter((c) => c.who === i && c.board !== i).length} atacuri</span>
+                  <strong>{snap.scores[i]}</strong>
+                </li>
+              ))}
+            </ol>
             <button className="primary-btn" onClick={onHome}>
               Acasă
             </button>
@@ -409,14 +444,15 @@ function Match({ boards, snap, you, send, event, onHome }: MatchProps) {
   );
 }
 
-/* ---------- o grilă din arenă (a ta sau a adversarului) ---------- */
+/* ---------- o grilă din arenă (a ta sau a unui adversar) ---------- */
 
 interface PaneProps {
   board: Board;
   index: number;
   look: BoardLook;
-  /** Grila adversarului: ce rezolvi aici e atac. */
+  /** Grila altcuiva: ce rezolvi aici e atac. */
   raid: boolean;
+  toneOf: (who: number) => Tone;
   active: boolean;
   canType: boolean;
   /** Text afișat în locul definiției (ceață, scut). */
@@ -426,7 +462,7 @@ interface PaneProps {
   controls: MutableRefObject<(Controls | null)[]>;
   /** Aduce grila în față. */
   focus: () => void;
-  /** Cartea jucătorului, afișată lângă grilă cât timp e micșorată. */
+  /** Eticheta jucătorului, afișată lângă grilă cât timp e micșorată. */
   card: ReactNode;
   /** Locul de sub arenă unde grila activă își afișează definiția. */
   clueSlot: HTMLElement | null;
@@ -434,9 +470,11 @@ interface PaneProps {
   jolt: number;
   shake: boolean;
   onShakeEnd: () => void;
+  /** Locul grilei în arenă. */
+  style: CSSProperties;
 }
 
-function BoardPane({ board, index, look, raid, active, canType, lockedText, playing, send, controls, focus, card, clueSlot, jolt, shake, onShakeEnd }: PaneProps) {
+function BoardPane({ board, index, look, raid, toneOf, active, canType, lockedText, playing, send, controls, focus, card, clueSlot, jolt, shake, onShakeEnd, style }: PaneProps) {
   const editRef = useRef<(cell: number) => boolean>(() => false);
   editRef.current = (c) => look.revealed[c] === undefined && !look.blocked[c];
   const cw = useCrossword(board, (c) => editRef.current(c), canType);
@@ -470,22 +508,21 @@ function BoardPane({ board, index, look, raid, active, canType, lockedText, play
     }
   }, [board, entries, index, look, playing, send]);
 
+  // Pe grila ta, ce ți-au luat alții e blocat. Pe grila altcuiva, fiecare cuvânt are culoarea celui care l-a luat.
   const wordTone = (w: number): Tone | undefined => {
     const who = look.owner.get(w);
     if (who === undefined) return undefined;
-    // Pe grila adversarului: ce a rezolvat el e albastru, atacurile tale sunt portocalii.
-    // Pe grila ta: ce ai rezolvat e portocaliu, ce ți-a luat el e blocat.
-    return raid ? (who === index ? 'bot' : 'me') : who === index ? 'me' : 'blocked';
+    return !raid && who !== index ? 'blocked' : toneOf(who);
   };
   const skip = (w: number) => look.owner.has(w);
-  const selBlocked = !raid && look.owner.has(sel.word) && wordTone(sel.word) === 'blocked';
-  const cls = ['arena-row', active ? 'is-focus' : 'is-mini', raid ? 'is-theirs' : 'is-mine', shake && 'is-blocked'].filter(Boolean).join(' ');
+  const selBlocked = !raid && wordTone(sel.word) === 'blocked';
+  const cls = ['arena-row', active ? 'is-focus' : 'is-mini', `tone-${toneOf(index)}`, shake && 'is-blocked'].filter(Boolean).join(' ');
 
   return (
-    <div className={cls} onAnimationEnd={(e) => e.target === e.currentTarget && onShakeEnd()}>
+    <div className={cls} style={style} onAnimationEnd={(e) => e.target === e.currentTarget && onShakeEnd()}>
       <div key={jolt} className={`arena-board${jolt ? ' is-jolted' : ''}`}>
         <BoardView board={board} entries={entries} sel={active ? sel : { word: -1, cell: -1 }} cellTone={(c) => look.tones[c]} wordTone={wordTone} onCell={cw.selectCell} />
-        {!active && <button className="arena-cover" aria-label={raid ? 'Treci pe grila adversarului' : 'Treci pe grila ta'} onClick={focus} />}
+        {!active && <button className="arena-cover" aria-label={raid ? 'Treci pe această grilă ca să ataci' : 'Treci pe grila ta'} onClick={focus} />}
       </div>
       {!active && card}
       {active &&
@@ -495,7 +532,7 @@ function BoardPane({ board, index, look, raid, active, canType, lockedText, play
             word={board.words[sel.word]}
             onPrev={() => stepWord(-1, skip)}
             onNext={() => stepWord(1, skip)}
-            hiddenText={lockedText ?? (selBlocked ? 'Blocat: adversarul l-a rezolvat înaintea ta.' : undefined)}
+            hiddenText={lockedText ?? (selBlocked ? 'Blocat: altcineva l-a rezolvat înaintea ta.' : undefined)}
           />,
           clueSlot,
         )}

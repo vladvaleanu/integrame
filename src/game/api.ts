@@ -2,13 +2,15 @@ import type { Puzzle } from './board';
 
 /** Ce alege gazda unui duel; se aplică ambilor jucători. */
 export interface DuelSettings {
+  /** Câți jucători: 2 sau 3. */
+  players: number;
   /** Latura grilei, cu tot cu ramă. */
   size: number;
   durationMs: number;
   attacks: boolean;
 }
 
-export const DEFAULT_SETTINGS: DuelSettings = { size: 8, durationMs: 180_000, attacks: true };
+export const DEFAULT_SETTINGS: DuelSettings = { players: 2, size: 8, durationMs: 180_000, attacks: true };
 export const DURATION_CHOICES = [120_000, 180_000, 300_000];
 export const SIZE_CHOICES = [
   { size: 7, label: 'Mică', hint: '6–7 cuvinte' },
@@ -17,7 +19,7 @@ export const SIZE_CHOICES = [
 ];
 
 export function describeSettings(s: DuelSettings): string {
-  return `grilă ${s.size}×${s.size} · ${s.durationMs / 60_000} minute · ${s.attacks ? 'cu puteri' : 'fără puteri'}`;
+  return `${s.players} jucători · grilă ${s.size}×${s.size} · ${s.durationMs / 60_000} minute · ${s.attacks ? 'cu puteri' : 'fără puteri'}`;
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
