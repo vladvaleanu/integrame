@@ -1,28 +1,33 @@
-// Unde se păstrează provocările. Cu DATABASE_URL folosește Postgres; fără,
-// ține totul în memorie (dezvoltare locală: datele dispar la repornire).
-import { randomBytes } from 'node:crypto';
+// Biblioteca de cuvinte. Cu DATABASE_URL stă în Postgres; fără, în memorie
+// (dezvoltare locală: modificările dispar la repornire).
+import { SEED_WORDS } from './words.seed.js';
+import { toAnswer } from './generate.js';
 
-const MAX_ATTEMPTS_SHOWN = 30;
-
-const newId = () => randomBytes(6).toString('base64url');
+const seedRows = () => SEED_WORDS.map(([display, clue]) => ({ answer: toAnswer(display), display, clue, active: true }));
 
 function memoryStore() {
-  const challenges = new Map();
+  let nextId = 1;
+  const words = seedRows().map((w) => ({ id: nextId++, ...w }));
   return {
     kind: 'memory',
-    async createChallenge(c) {
-      const id = newId();
-      challenges.set(id, { ...c, id, createdAt: new Date().toISOString(), attempts: [] });
-      return id;
+    async listWords() {
+      return words.map((w) => ({ ...w }));
     },
-    async getChallenge(id) {
-      const c = challenges.get(id);
-      return c ? { ...c, attempts: c.attempts.slice(-MAX_ATTEMPTS_SHOWN) } : null;
+    async addWord(w) {
+      const row = { id: nextId++, ...w };
+      words.push(row);
+      return { ...row };
     },
-    async addAttempt(id, a) {
-      const c = challenges.get(id);
-      if (!c) return false;
-      c.attempts.push({ ...a, createdAt: new Date().toISOString() });
+    async updateWord(id, w) {
+      const row = words.find((x) => x.id === id);
+      if (!row) return null;
+      Object.assign(row, w);
+      return { ...row };
+    },
+    async deleteWord(id) {
+      const i = words.findIndex((x) => x.id === id);
+      if (i === -1) return false;
+      words.splice(i, 1);
       return true;
     },
   };
@@ -32,66 +37,59 @@ async function postgresStore(url) {
   const { default: pg } = await import('pg');
   const pool = new pg.Pool({ connectionString: url, max: 5 });
   await pool.query(`
-    CREATE TABLE IF NOT EXISTS challenges (
-      id           text PRIMARY KEY,
-      puzzle_id    text NOT NULL,
-      creator_name text NOT NULL,
-      total_ms     integer NOT NULL,
-      claims       jsonb NOT NULL,
-      created_at   timestamptz NOT NULL DEFAULT now()
+    CREATE TABLE IF NOT EXISTS words (
+      id         serial PRIMARY KEY,
+      answer     text NOT NULL,
+      display    text NOT NULL,
+      clue       text NOT NULL,
+      active     boolean NOT NULL DEFAULT true,
+      created_at timestamptz NOT NULL DEFAULT now()
     );
-    ALTER TABLE challenges ADD COLUMN IF NOT EXISTS settings jsonb NOT NULL DEFAULT '{}';
-    CREATE TABLE IF NOT EXISTS attempts (
-      id           bigserial PRIMARY KEY,
-      challenge_id text NOT NULL REFERENCES challenges(id) ON DELETE CASCADE,
-      name         text NOT NULL,
-      mine         integer NOT NULL,
-      theirs       integer NOT NULL,
-      ms           integer NOT NULL,
-      created_at   timestamptz NOT NULL DEFAULT now()
-    );
-    CREATE INDEX IF NOT EXISTS attempts_challenge_idx ON attempts (challenge_id, id);
+    CREATE INDEX IF NOT EXISTS words_answer_idx ON words (answer);
   `);
 
+  const { rows } = await pool.query('SELECT count(*)::int AS n FROM words');
+  if (rows[0].n === 0) {
+    const seed = seedRows();
+    await pool.query(
+      'INSERT INTO words (answer, display, clue) SELECT * FROM unnest($1::text[], $2::text[], $3::text[])',
+      [seed.map((w) => w.answer), seed.map((w) => w.display), seed.map((w) => w.clue)],
+    );
+  }
+
+  const COLS = 'id, answer, display, clue, active';
   return {
     kind: 'postgres',
-    async createChallenge(c) {
-      const id = newId();
-      await pool.query(
-        'INSERT INTO challenges (id, puzzle_id, creator_name, total_ms, claims, settings) VALUES ($1, $2, $3, $4, $5, $6)',
-        [id, c.puzzleId, c.creatorName, c.totalMs, JSON.stringify(c.claims), JSON.stringify(c.settings)],
-      );
-      return id;
+    async listWords() {
+      return (await pool.query(`SELECT ${COLS} FROM words ORDER BY answer, id`)).rows;
     },
-    async getChallenge(id) {
-      const { rows } = await pool.query('SELECT * FROM challenges WHERE id = $1', [id]);
-      if (rows.length === 0) return null;
-      const attempts = await pool.query(
-        'SELECT name, mine, theirs, ms, created_at FROM attempts WHERE challenge_id = $1 ORDER BY id DESC LIMIT $2',
-        [id, MAX_ATTEMPTS_SHOWN],
-      );
-      const c = rows[0];
-      return {
-        id: c.id,
-        puzzleId: c.puzzle_id,
-        creatorName: c.creator_name,
-        totalMs: c.total_ms,
-        claims: c.claims,
-        settings: c.settings,
-        createdAt: c.created_at,
-        attempts: attempts.rows.reverse().map((a) => ({ name: a.name, mine: a.mine, theirs: a.theirs, ms: a.ms, createdAt: a.created_at })),
-      };
+    async addWord(w) {
+      const res = await pool.query(`INSERT INTO words (answer, display, clue, active) VALUES ($1, $2, $3, $4) RETURNING ${COLS}`, [w.answer, w.display, w.clue, w.active]);
+      return res.rows[0];
     },
-    async addAttempt(id, a) {
-      const res = await pool.query(
-        'INSERT INTO attempts (challenge_id, name, mine, theirs, ms) SELECT $1, $2, $3, $4, $5 WHERE EXISTS (SELECT 1 FROM challenges WHERE id = $1)',
-        [id, a.name, a.mine, a.theirs, a.ms],
-      );
-      return res.rowCount === 1;
+    async updateWord(id, w) {
+      const res = await pool.query(`UPDATE words SET answer = $2, display = $3, clue = $4, active = $5 WHERE id = $1 RETURNING ${COLS}`, [id, w.answer, w.display, w.clue, w.active]);
+      return res.rows[0] ?? null;
+    },
+    async deleteWord(id) {
+      return (await pool.query('DELETE FROM words WHERE id = $1', [id])).rowCount === 1;
     },
   };
 }
 
 export async function createStore(databaseUrl) {
   return databaseUrl ? postgresStore(databaseUrl) : memoryStore();
+}
+
+/**
+ * Cuvintele active, ținute în memorie pentru generator. Adminul apelează
+ * `refresh()` după fiecare modificare, ca următoarea grilă să o vadă imediat.
+ */
+export async function createWordBank(store) {
+  let active = [];
+  const refresh = async () => {
+    active = (await store.listWords()).filter((w) => w.active).map((w) => ({ answer: w.answer, display: w.display, clue: w.clue }));
+  };
+  await refresh();
+  return { words: () => active, refresh };
 }

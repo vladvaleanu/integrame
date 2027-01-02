@@ -1,73 +1,66 @@
-/** Momentul (în ms de la start) la care cineva a rezolvat un cuvânt. */
-export interface RunClaim {
-  word: number;
-  atMs: number;
-}
+import type { Puzzle } from './board';
 
-/** O cursă completă pe o grilă: devine adversarul celui provocat. */
-export interface Run {
-  totalMs: number;
-  claims: RunClaim[];
-}
-
-/** Ce alege cel care trimite provocarea; se aplică duelului celui provocat. */
+/** Ce alege gazda unui duel; se aplică ambilor jucători. */
 export interface DuelSettings {
+  /** Latura grilei, cu tot cu ramă. */
+  size: number;
   durationMs: number;
   attacks: boolean;
 }
 
-export const DEFAULT_SETTINGS: DuelSettings = { durationMs: 180_000, attacks: true };
+export const DEFAULT_SETTINGS: DuelSettings = { size: 8, durationMs: 180_000, attacks: true };
 export const DURATION_CHOICES = [120_000, 180_000, 300_000];
+export const SIZE_CHOICES = [
+  { size: 7, label: 'Mică', hint: '6–7 cuvinte' },
+  { size: 8, label: 'Medie', hint: '8–9 cuvinte' },
+  { size: 10, label: 'Mare', hint: '12–14 cuvinte' },
+];
 
 export function describeSettings(s: DuelSettings): string {
-  return `${s.durationMs / 60_000} minute · ${s.attacks ? 'cu atacuri' : 'fără atacuri'}`;
+  return `grilă ${s.size}×${s.size} · ${s.durationMs / 60_000} minute · ${s.attacks ? 'cu puteri' : 'fără puteri'}`;
 }
 
-export interface Attempt {
-  name: string;
-  mine: number;
-  theirs: number;
-  ms: number;
-  createdAt: string;
-}
-
-export interface Challenge extends Run {
-  id: string;
-  puzzleId: string;
-  creatorName: string;
-  settings: DuelSettings;
-  attempts: Attempt[];
-}
-
-async function request<T>(path: string, body?: unknown): Promise<T> {
-  const res = await fetch(path, {
-    method: body === undefined ? 'GET' : 'POST',
-    headers: body === undefined ? undefined : { 'content-type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  if (!res.ok) throw new Error(res.status === 404 ? 'not_found' : 'server');
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, init);
+  if (!res.ok) throw new Error(res.status === 401 ? 'unauthorized' : res.status === 503 ? 'admin_off' : res.status === 400 ? 'invalid' : 'server');
   return res.json() as Promise<T>;
 }
 
-export async function createChallenge(puzzleId: string, name: string, run: Run, settings: DuelSettings): Promise<string> {
-  const { id } = await request<{ id: string }>('/api/challenges', { puzzleId, name, settings, ...run });
-  return id;
+/** O integramă nouă, generată de server din biblioteca de cuvinte. */
+export function generatePuzzle(size: number): Promise<Puzzle> {
+  return request<Puzzle>(`/api/generate?size=${size}`);
 }
 
-export async function getChallenge(id: string): Promise<Challenge> {
-  const c = await request<Challenge>(`/api/challenges/${encodeURIComponent(id)}`);
-  // Provocările create înainte de ecranul de configurare nu au setări salvate.
-  return { ...c, settings: { ...DEFAULT_SETTINGS, ...c.settings } };
+/* ---------- biblioteca de cuvinte (admin) ---------- */
+
+export interface LibraryWord {
+  id: number;
+  answer: string;
+  display: string;
+  clue: string;
+  active: boolean;
 }
 
-export function addAttempt(id: string, attempt: Omit<Attempt, 'createdAt'>): Promise<unknown> {
-  return request(`/api/challenges/${encodeURIComponent(id)}/attempts`, attempt);
+export type WordInput = Pick<LibraryWord, 'display' | 'clue' | 'active'>;
+
+function adminInit(password: string, method: string, body?: unknown): RequestInit {
+  return {
+    method,
+    headers: { authorization: `Bearer ${password}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  };
 }
 
-/* Ce ține minte telefonul: numele jucătorului și provocările trimise de el. */
+export const admin = {
+  list: (pw: string) => request<{ words: LibraryWord[] }>('/api/admin/words', adminInit(pw, 'GET')).then((r) => r.words),
+  add: (pw: string, word: WordInput) => request<LibraryWord>('/api/admin/words', adminInit(pw, 'POST', word)),
+  update: (pw: string, id: number, word: WordInput) => request<LibraryWord>(`/api/admin/words/${id}`, adminInit(pw, 'PUT', word)),
+  remove: (pw: string, id: number) => request<unknown>(`/api/admin/words/${id}`, adminInit(pw, 'DELETE')),
+};
+
+/* ---------- ce ține minte telefonul ---------- */
 
 const NAME_KEY = 'integrame.name';
-const MINE_KEY = 'integrame.mine';
 
 export function savedName(): string {
   try {
@@ -84,24 +77,3 @@ export function saveName(name: string) {
     /* fără stocare locală jocul merge la fel, doar nu ține minte numele */
   }
 }
-
-function myChallenges(): string[] {
-  try {
-    const list: unknown = JSON.parse(localStorage.getItem(MINE_KEY) ?? '[]');
-    return Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string') : [];
-  } catch {
-    return [];
-  }
-}
-
-export function rememberMine(id: string) {
-  try {
-    localStorage.setItem(MINE_KEY, JSON.stringify([...myChallenges(), id].slice(-50)));
-  } catch {
-    /* vezi saveName */
-  }
-}
-
-export const isMine = (id: string) => myChallenges().includes(id);
-
-export const challengeUrl = (id: string) => `${location.origin}/c/${id}`;

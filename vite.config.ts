@@ -4,17 +4,27 @@ import react from '@vitejs/plugin-react';
 // @ts-expect-error serverul e JavaScript simplu, fără tipuri
 import { createApi } from './server/api.js';
 // @ts-expect-error la fel
-import { createStore } from './server/store.js';
+import { createStore, createWordBank } from './server/store.js';
+// @ts-expect-error la fel
+import { generatePuzzle } from './server/generate.js';
 // @ts-expect-error la fel
 import { attachLive } from './server/live.js';
 
-/** Montează API-ul provocărilor și duelurile live în serverul de dezvoltare, cu date ținute în memorie. */
+/** Montează API-ul și duelurile live în serverul de dezvoltare, cu biblioteca ținută în memorie. */
 function devApi(): Plugin {
   return {
     name: 'integrame-dev-api',
     async configureServer(server) {
-      const api = createApi(await createStore(undefined));
-      if (server.httpServer) attachLive(server.httpServer);
+      const store = await createStore(undefined);
+      const bank = await createWordBank(store);
+      // În dezvoltare, adminul merge doar dacă pornești serverul cu ADMIN_PASSWORD setat.
+      const api = createApi(store, bank, process.env.ADMIN_PASSWORD);
+      if (server.httpServer) {
+        attachLive(server.httpServer, (size: number) => {
+          const first = generatePuzzle(bank.words(), size);
+          return [first, generatePuzzle(bank.words(), size, new Set(first.words.map((w: { answer: string }) => w.answer)))];
+        });
+      }
       server.middlewares.use((req, res, next) => {
         api(req, res).then((handled: boolean) => !handled && next(), next);
       });

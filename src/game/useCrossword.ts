@@ -130,7 +130,8 @@ export function useCrossword(board: Board, canEdit: (cell: number) => boolean, e
 
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
-      if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      // Când sunt două grile pe ecran, doar cea activă ascultă tastatura.
+      if (!live.current.enabled || ev.ctrlKey || ev.metaKey || ev.altKey) return;
       if (ev.key === 'Backspace') {
         ev.preventDefault();
         backspace();

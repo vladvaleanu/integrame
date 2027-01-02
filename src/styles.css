@@ -1330,3 +1330,301 @@ p {
     opacity: 0.5;
   }
 }
+
+/* ---------- duel pe două grile ---------- */
+
+.match {
+  --chrome: 476px;
+}
+
+.match h1.timer {
+  margin: 0;
+}
+
+.tabs {
+  display: flex;
+  gap: 8px;
+}
+
+.tab {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 8px;
+  border: 2.5px solid var(--edge);
+  border-radius: 14px;
+  background: var(--surface);
+  color: #ffffff;
+  text-align: left;
+}
+
+.tab[aria-pressed='true'] {
+  border-color: var(--yellow);
+  background: #2a2f57;
+}
+
+.tab-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tab-text strong {
+  font: 800 15px/1.1 var(--display);
+}
+
+.tab-text span {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.mini {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: repeat(var(--cols), 1fr);
+  gap: 1px;
+}
+
+.mini-cell {
+  border-radius: 1.5px;
+  background: #4a5080;
+}
+
+.mini-cell.is-off {
+  background: transparent;
+}
+
+.mini-cell.t-me {
+  background: var(--orange);
+}
+
+.mini-cell.t-bot {
+  background: var(--blue);
+}
+
+.mini-cell.t-blocked {
+  background: #0a0b1a;
+  outline: 1px solid #5a607f;
+}
+
+.pane {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+}
+
+.cell.letter.t-blocked,
+.cell.def.t-blocked {
+  background: #0a0b1a;
+  color: #8189ad;
+}
+
+.board-wrap.is-frozen .board {
+  outline: 4px solid var(--ice);
+  filter: saturate(0.5) brightness(1.15);
+}
+
+.banner-float {
+  position: absolute;
+  top: 8px;
+  left: 16px;
+  right: 16px;
+  z-index: 4;
+  animation: drop-in 180ms;
+}
+
+.match .attack {
+  height: 46px;
+}
+
+.match .attack-name {
+  font-size: 15px;
+}
+
+.attack-shield:not(:disabled) {
+  border-color: var(--mint);
+}
+
+.match .energy {
+  width: 58px;
+}
+
+.countdown span {
+  max-width: 280px;
+  text-align: center;
+  line-height: 1.35;
+}
+
+/* ---------- admin: biblioteca de cuvinte ---------- */
+
+.admin {
+  max-width: 1000px;
+  min-height: 100dvh;
+  margin: 0 auto;
+  padding: 28px 20px 60px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  background: var(--bg);
+  color: var(--ink);
+}
+
+.admin-login {
+  max-width: 420px;
+  justify-content: center;
+}
+
+.admin h1 {
+  font: 800 32px/1.1 var(--display);
+  letter-spacing: -0.02em;
+}
+
+.admin h2 {
+  font: 800 20px/1.1 var(--display);
+}
+
+.admin-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.admin-head p,
+.admin-hint {
+  max-width: 640px;
+  margin-top: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.admin .secondary-btn,
+.admin .primary-btn {
+  padding: 0 18px;
+}
+
+.admin-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 2px solid var(--edge);
+  border-radius: 18px;
+  background: var(--surface);
+}
+
+.admin-form {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: flex-end;
+}
+
+.admin-grow {
+  flex: 1 1 280px;
+}
+
+.admin-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.admin-table-wrap {
+  overflow-x: auto;
+  border: 2px solid var(--edge);
+  border-radius: 18px;
+  background: var(--surface);
+}
+
+.admin-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.admin-table th,
+.admin-table td {
+  padding: 10px 14px;
+  text-align: left;
+  border-bottom: 1px solid #dce3f3;
+}
+
+.admin-table thead th {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.admin-table tbody th {
+  font: 800 16px/1.2 var(--display);
+  white-space: nowrap;
+}
+
+.admin-table tr.is-off {
+  color: #6b7399;
+  background: #f1f4fb;
+}
+
+.admin-actions {
+  white-space: nowrap;
+}
+
+.admin-link {
+  min-height: 36px;
+  padding: 4px 8px;
+  border: 0;
+  background: transparent;
+  font-size: 14px;
+  font-weight: 700;
+  color: #1f3fc4;
+  text-decoration: underline;
+}
+
+.admin-link.is-danger {
+  color: #b3261e;
+}
+
+.admin-link:disabled {
+  opacity: 0.5;
+}
+
+.admin-preview-body {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  align-items: flex-start;
+}
+
+.admin-preview .board {
+  align-self: flex-start;
+}
+
+.admin-words {
+  flex: 1 1 280px;
+  margin: 0;
+  padding-left: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.big-btn:disabled {
+  opacity: 0.7;
+  cursor: default;
+}

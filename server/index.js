@@ -1,11 +1,12 @@
 // Serverul de producție: servește jocul construit din dist/.
-// Pe același proces și același port rulează API-ul provocărilor și duelurile live (WebSocket, /ws).
+// Pe același proces și același port rulează API-ul (generator, admin) și duelurile live (WebSocket, /ws).
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApi } from './api.js';
-import { createStore } from './store.js';
+import { createStore, createWordBank } from './store.js';
+import { generatePuzzle } from './generate.js';
 import { attachLive } from './live.js';
 
 const DIST = resolve(fileURLToPath(new URL('../dist', import.meta.url)));
@@ -37,7 +38,14 @@ async function fileFor(urlPath) {
 }
 
 const store = await createStore(process.env.DATABASE_URL);
-const api = createApi(store);
+const bank = await createWordBank(store);
+const api = createApi(store, bank, process.env.ADMIN_PASSWORD);
+
+/** Două grile pentru un duel, fără cuvinte comune. */
+function duelPuzzles(size) {
+  const first = generatePuzzle(bank.words(), size);
+  return [first, generatePuzzle(bank.words(), size, new Set(first.words.map((w) => w.answer)))];
+}
 
 const server = createServer(async (req, res) => {
   try {
@@ -71,7 +79,7 @@ const server = createServer(async (req, res) => {
   }
 });
 
-attachLive(server);
+attachLive(server, duelPuzzles);
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`Integrame ascultă pe portul ${PORT} (date: ${store.kind})`);

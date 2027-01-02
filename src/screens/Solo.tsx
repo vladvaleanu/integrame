@@ -1,29 +1,26 @@
-import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { type Puzzle, answerAt, buildBoard, isWordCorrect } from '../game/board';
 import { useCrossword } from '../game/useCrossword';
 import { BoardView } from '../components/BoardView';
 import { ClueCard } from '../components/ClueCard';
 import { Keyboard } from '../components/Keyboard';
 import { formatTime } from '../game/format';
-import type { Run } from '../game/api';
 
 interface Props {
   puzzle: Puzzle;
   onHome: () => void;
   onNext?: () => void;
-  /** Când e setat, ecranul devine cursă cronometrată: fără indicii, iar la final predă cursa. */
-  onRaceDone?: (run: Run) => void;
+  /** Eticheta butonului „următoarea”: altă grilă din listă sau una nou generată. */
+  nextLabel?: string;
 }
 
 const HINTS = 3;
 
-export function Solo({ puzzle, onHome, onNext, onRaceDone }: Props) {
-  const race = onRaceDone !== undefined;
-  const [started, setStarted] = useState(!race);
+export function Solo({ puzzle, onHome, onNext, nextLabel = 'Următoarea integramă' }: Props) {
   const board = useMemo(() => buildBoard(puzzle), [puzzle]);
   const lockedRef = useRef<boolean[]>([]);
   const [finishedIn, setFinishedIn] = useState<number | null>(null);
-  const cw = useCrossword(board, (c) => !lockedRef.current[c], started && finishedIn === null);
+  const cw = useCrossword(board, (c) => !lockedRef.current[c], finishedIn === null);
 
   const solved = useMemo(() => board.words.map((w) => isWordCorrect(board, w, cw.entries)), [board, cw.entries]);
   const locked = useMemo(
@@ -39,35 +36,9 @@ export function Solo({ puzzle, onHome, onNext, onRaceDone }: Props) {
   const [wrong, setWrong] = useState<ReadonlySet<number>>(new Set());
   const [toast, setToast] = useState('');
 
-  // În cursă: momentul la care a fost rezolvat fiecare cuvânt.
-  const solvedAt = useRef(new Map<number, number>());
   useEffect(() => {
-    solved.forEach((ok, id) => {
-      if (ok && !solvedAt.current.has(id)) solvedAt.current.set(id, Date.now() - startedAt.current);
-    });
-  }, [solved]);
-
-  const raceDone = useRef(onRaceDone);
-  raceDone.current = onRaceDone;
-  useEffect(() => {
-    if (!done || finishedIn !== null) return;
-    const totalMs = Date.now() - startedAt.current;
-    setFinishedIn(totalMs);
-    raceDone.current?.({ totalMs, claims: [...solvedAt.current].map(([word, atMs]) => ({ word, atMs })) });
+    if (done && finishedIn === null) setFinishedIn(Date.now() - startedAt.current);
   }, [done, finishedIn]);
-
-  // Cronometrul cursei se redesenează de două ori pe secundă.
-  const [, tick] = useReducer((n: number) => n + 1, 0);
-  useEffect(() => {
-    if (!race || !started || finishedIn !== null) return;
-    const id = setInterval(tick, 500);
-    return () => clearInterval(id);
-  }, [race, started, finishedIn]);
-
-  const begin = () => {
-    startedAt.current = Date.now();
-    setStarted(true);
-  };
 
   // După ce un cuvânt e rezolvat, sari la următorul nerezolvat.
   const { sel, stepWord } = cw;
@@ -105,7 +76,7 @@ export function Solo({ puzzle, onHome, onNext, onRaceDone }: Props) {
 
   const share = async () => {
     const used = HINTS - hints;
-    const text = `Integrama ${puzzle.title}: ${formatTime(finishedIn ?? 0)}, ${used === 0 ? 'fără indicii' : `${used} indicii`}. Cuvântul secret l-am găsit. Tu?`;
+    const text = `Integrama ${puzzle.title}: ${formatTime(finishedIn ?? 0)}, ${used === 0 ? 'fără indicii' : `${used} indicii`}. Tu în cât o faci?`;
     try {
       await navigator.clipboard.writeText(text);
       setToast('Rezultat copiat');
@@ -125,12 +96,12 @@ export function Solo({ puzzle, onHome, onNext, onRaceDone }: Props) {
           </svg>
         </button>
         <div className="top-title">
-          <h1>{race ? 'Stabilește timpul' : 'Integrama zilei'}</h1>
+          <h1>Integrama {puzzle.title}</h1>
           <p>
-            {puzzle.title} · {solvedCount} din {board.words.length} cuvinte
+            {solvedCount} din {board.words.length} cuvinte
           </p>
         </div>
-        <div className="level-chip">{race ? formatTime(started ? (finishedIn ?? Date.now() - startedAt.current) : 0) : puzzle.level}</div>
+        <div className="level-chip">{puzzle.level}</div>
       </header>
 
       <BoardView
@@ -144,7 +115,7 @@ export function Solo({ puzzle, onHome, onNext, onRaceDone }: Props) {
       />
 
       <div className="tools-row">
-        <div className="secret">
+        <div className="secret" hidden={puzzle.secret.cells.length === 0}>
           <span className="secret-label">Cuvânt secret</span>
           <div className="secret-slots">
             {puzzle.secret.cells.map(([r, c], k) => {
@@ -157,7 +128,7 @@ export function Solo({ puzzle, onHome, onNext, onRaceDone }: Props) {
             })}
           </div>
         </div>
-        <div className="tool-btns" hidden={race}>
+        <div className="tool-btns">
           <button className="tool-btn" onClick={hint} aria-label={`Indiciu, ${hints} rămase`}>
             <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
               <path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z" />
@@ -182,25 +153,7 @@ export function Solo({ puzzle, onHome, onNext, onRaceDone }: Props) {
         </div>
       )}
 
-      {!started && (
-        <div className="overlay" role="dialog" aria-modal="true" aria-labelledby="race-ready">
-          <div className="sheet">
-            <h2 id="race-ready">Stabilește timpul</h2>
-            <ul className="rules">
-              <li>Rezolvi integrama cât de repede poți, fără indicii.</li>
-              <li>Cursa ta devine adversarul celui provocat: cuvintele tale îi apar pe grilă exact când le-ai rezolvat.</li>
-            </ul>
-            <button className="primary-btn" onClick={begin}>
-              Start
-            </button>
-            <button className="secondary-btn" onClick={onHome}>
-              Înapoi
-            </button>
-          </div>
-        </div>
-      )}
-
-      {finishedIn !== null && !race && (
+      {finishedIn !== null && (
         <div className="overlay" role="dialog" aria-modal="true" aria-labelledby="solo-done">
           <div className="sheet">
             <h2 id="solo-done">Rezolvată!</h2>
@@ -213,17 +166,19 @@ export function Solo({ puzzle, onHome, onNext, onRaceDone }: Props) {
                 <strong>{HINTS - hints}</strong>
                 <span>indicii folosite</span>
               </div>
-              <div>
-                <strong>{puzzle.secret.word}</strong>
-                <span>cuvânt secret</span>
-              </div>
+              {puzzle.secret.word && (
+                <div>
+                  <strong>{puzzle.secret.word}</strong>
+                  <span>cuvânt secret</span>
+                </div>
+              )}
             </div>
             <button className="primary-btn" onClick={share}>
               Copiază rezultatul
             </button>
             {onNext && (
               <button className="secondary-btn" onClick={onNext}>
-                Următoarea integramă
+                {nextLabel}
               </button>
             )}
             <button className="secondary-btn" onClick={onHome}>

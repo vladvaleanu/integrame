@@ -1,40 +1,52 @@
 import { useCallback, useEffect, useRef } from 'react';
 import type { DuelSettings } from './api';
+import type { Puzzle } from './board';
 
 export type LivePhase = 'lobby' | 'countdown' | 'playing' | 'over';
 
-/** Starea completă a unei camere, așa cum o trimite serverul la fiecare schimbare. */
+/** Un cuvânt luat: de pe ce grilă și de cine (0 = gazda, 1 = invitatul). */
+export interface Claim {
+  board: number;
+  word: number;
+  who: number;
+}
+
+/** Starea unei camere, așa cum o trimite serverul la fiecare schimbare. */
 export interface LiveState {
   room: string;
   phase: LivePhase;
-  puzzleId: string;
   settings: DuelSettings;
   players: { name: string; online: boolean }[];
-  /** `who` este indexul jucătorului (0 = gazda, 1 = invitatul). */
-  claims: { word: number; who: number }[];
+  claims: Claim[];
+  scores: number[];
   energy: number[];
+  /** Cât mai ține scutul fiecărui jucător. */
+  shieldMs: number[];
   startsInMs: number;
   leftMs: number;
   winner: number | null;
   reason: 'time' | 'all' | 'left' | null;
+  /** Grilele celor doi jucători. Vin doar la intrare și la start, nu la fiecare mesaj. */
+  puzzles?: Puzzle[];
 }
 
-export type AttackKind = 'freeze' | 'fog' | 'steal';
+export type AttackKind = 'freeze' | 'fog' | 'shield' | 'steal';
 
 export type ServerMsg =
   | ({ t: 'state' } & LiveState)
   | { t: 'joined'; room: string; token: string; you: number }
-  | { t: 'peek'; host: string; puzzleId: string; settings: DuelSettings; open: boolean }
+  | { t: 'peek'; host: string; settings: DuelSettings; open: boolean }
   | { t: 'hit'; kind: 'freeze' | 'fog'; ms: number; by: string }
   | { t: 'did'; kind: AttackKind; to: string }
+  | { t: 'note'; code: 'shielded' }
   | { t: 'error'; code: 'not_found' | 'full' | 'invalid' };
 
 export type ClientMsg =
-  | { t: 'create'; name: string; puzzleId: string; words: number; settings: DuelSettings }
+  | { t: 'create'; name: string; settings: DuelSettings; bot?: boolean }
   | { t: 'peek'; room: string }
   | { t: 'join'; room: string; name: string }
   | { t: 'rejoin'; room: string; token: string }
-  | { t: 'claim'; word: number }
+  | { t: 'claim'; board: number; word: number }
   | { t: 'attack'; kind: AttackKind };
 
 export const liveUrl = (room: string) => `${location.origin}/d/${room}`;

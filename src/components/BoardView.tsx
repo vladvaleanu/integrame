@@ -2,7 +2,8 @@ import type { CSSProperties } from 'react';
 import type { Board } from '../game/board';
 import type { Selection } from '../game/useCrossword';
 
-export type Tone = 'solved' | 'me' | 'bot' | 'frozen';
+/** blocked = cuvânt luat de adversar pe grila ta: nu-l mai poți lua și nu-i vezi literele. */
+export type Tone = 'solved' | 'me' | 'bot' | 'frozen' | 'blocked';
 
 interface Props {
   board: Board;
@@ -18,6 +19,26 @@ interface Props {
 
 const ARROW = { down: 'M2 3h8l-4 7z', across: 'M3 2v8l7-4z' };
 
+function Lock() {
+  return (
+    <svg className="cell-ice" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M6 11h12v9H6zM8.5 11V7.5a3.5 3.5 0 0 1 7 0V11" />
+    </svg>
+  );
+}
+
+/** Grila în miniatură: doar culorile, fără litere. Arată dintr-o privire cine ce a luat. */
+export function MiniBoard({ board, tones }: { board: Board; tones: (Tone | undefined)[] }) {
+  const style = { '--cols': board.puzzle.cols } as CSSProperties;
+  return (
+    <span className="mini" style={style} aria-hidden="true">
+      {board.cells.map((cell, i) => (
+        <span key={i} className={cell.kind === 'letter' ? `mini-cell${tones[i] ? ` t-${tones[i]}` : ''}` : 'mini-cell is-off'} />
+      ))}
+    </span>
+  );
+}
+
 function Snowflake() {
   return (
     <svg className="cell-ice" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
@@ -28,7 +49,7 @@ function Snowflake() {
 
 export function BoardView({ board, entries, sel, cellTone, wordTone, wrong, onCell }: Props) {
   const { rows, cols } = board.puzzle;
-  const active = new Set(board.words[sel.word].cells);
+  const active = new Set(board.words[sel.word]?.cells ?? []);
   const style = { '--cols': cols, '--rows': rows } as CSSProperties;
 
   return (
@@ -48,9 +69,13 @@ export function BoardView({ board, entries, sel, cellTone, wordTone, wrong, onCe
               aria-label={`Definiția ${cell.num}, ${cell.dir === 'across' ? 'orizontal' : 'vertical'}: ${word.clue}`}
             >
               <span className="def-num">{cell.num}</span>
-              <svg className="def-arrow" aria-hidden="true" viewBox="0 0 12 12">
-                <path d={ARROW[cell.dir]} fill="currentColor" />
-              </svg>
+              {tone === 'blocked' ? (
+                <Lock />
+              ) : (
+                <svg className="def-arrow" aria-hidden="true" viewBox="0 0 12 12">
+                  <path d={ARROW[cell.dir]} fill="currentColor" />
+                </svg>
+              )}
             </button>
           );
         }
@@ -69,7 +94,9 @@ export function BoardView({ board, entries, sel, cellTone, wordTone, wrong, onCe
         const delay = { '--d': `${(Math.floor(i / cols) + (i % cols)) * 35}ms` } as CSSProperties;
         return (
           <button key={i} className={cls} style={delay} onClick={() => onCell(i)} aria-label={entries[i] ? `Litera ${entries[i]}` : 'Căsuță goală'}>
-            {tone === 'frozen' && !entries[i] ? (
+            {tone === 'blocked' ? (
+              <Lock />
+            ) : tone === 'frozen' && !entries[i] ? (
               <Snowflake />
             ) : (
               <span key={entries[i]} className="ch">
