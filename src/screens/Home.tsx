@@ -1,18 +1,24 @@
 import { useState } from 'react';
 import type { Puzzle } from '../game/board';
+import type { Category } from '../game/api';
 import { RulesSheet } from '../components/Sheets';
 
 interface Props {
   puzzles: Puzzle[];
   onSolo: (index: number) => void;
-  /** Solo pe o grilă nouă, generată din biblioteca de cuvinte. */
-  onGenerated: () => void;
+  /** Categoriile care se pot juca acum. */
+  categories: Category[];
+  /** Solo pe o grilă nouă, generată din categoria aleasă (null = din toate). */
+  onGenerated: (category: number | null) => void;
   onDuel: () => void;
+  onPropose: () => void;
   busy: boolean;
 }
 
-export function Home({ puzzles, onSolo, onGenerated, onDuel, busy }: Props) {
+export function Home({ puzzles, categories, onSolo, onGenerated, onDuel, onPropose, busy }: Props) {
   const [rules, setRules] = useState(false);
+  const [category, setCategory] = useState<number | null>(null);
+  const picked = categories.find((c) => c.id === category) ?? null;
   return (
     <main className="screen home">
       <header className="home-head">
@@ -38,9 +44,21 @@ export function Home({ puzzles, onSolo, onGenerated, onDuel, busy }: Props) {
 
       <section className="home-section">
         <h2>Solo, fără grabă</h2>
-        <button className="big-btn big-btn-race" disabled={busy} onClick={onGenerated}>
-          <span className="big-btn-title">{busy ? 'Se generează…' : 'Integramă nouă'}</span>
-          <span className="big-btn-sub">Generată pe loc, alta de fiecare dată</span>
+        <div className="chips" role="group" aria-label="Categorie">
+          <button className="chip" aria-pressed={category === null} onClick={() => setCategory(null)}>
+            Toate
+          </button>
+          {categories.map((c) => (
+            <button key={c.id} className="chip" aria-pressed={category === c.id} onClick={() => setCategory(c.id)}>
+              {c.name}
+            </button>
+          ))}
+        </div>
+        <button className="big-btn big-btn-race" disabled={busy} onClick={() => onGenerated(category)}>
+          <span className="big-btn-title">{busy ? 'Se generează…' : picked ? picked.name : 'Integramă nouă'}</span>
+          <span className="big-btn-sub">
+            {picked ? `${picked.description || 'Grilă nouă din această categorie'}${picked.by ? ` · propusă de ${picked.by}` : ''}` : 'Generată pe loc, alta de fiecare dată'}
+          </span>
         </button>
         <div className="home-row">
           {puzzles.map((p, i) => (
@@ -50,6 +68,14 @@ export function Home({ puzzles, onSolo, onGenerated, onDuel, busy }: Props) {
             </button>
           ))}
         </div>
+      </section>
+
+      <section className="home-section">
+        <h2>Comunitate</h2>
+        <button className="big-btn" onClick={onPropose}>
+          <span className="big-btn-title">Propune cuvinte sau o categorie</span>
+          <span className="big-btn-sub">Ce trimiți intră în joc după ce e aprobat</span>
+        </button>
       </section>
 
       <p className="home-note">Prototip. Grilele numerotate sunt scrise de mână; restul vin din generator.</p>

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { type DuelSettings, DEFAULT_SETTINGS, DURATION_CHOICES, SIZE_CHOICES, saveName, savedName } from '../game/api';
+import { type Category, type DuelSettings, DEFAULT_SETTINGS, DURATION_CHOICES, SIZE_CHOICES, saveName, savedName } from '../game/api';
 
 export function NameField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   return (
@@ -50,12 +50,14 @@ export function ShareLink({ url, text, cta }: { url: string; text: string; cta: 
 }
 
 interface SetupProps {
+  /** Categoriile care se pot juca acum. */
+  categories: Category[];
   /** Pornește un duel: cu un prieten (cameră cu link) sau cu botul. */
   onStart: (settings: DuelSettings, name: string, bot: boolean) => void;
   onHome: () => void;
 }
 
-export function DuelSetup({ onStart, onHome }: SetupProps) {
+export function DuelSetup({ categories, onStart, onHome }: SetupProps) {
   const [name, setName] = useState(savedName);
   const [settings, setSettings] = useState<DuelSettings>(DEFAULT_SETTINGS);
 
@@ -85,6 +87,18 @@ export function DuelSetup({ onStart, onHome }: SetupProps) {
           </button>
         </div>
       </fieldset>
+
+      <label className="field">
+        <span>Categorie</span>
+        <select value={settings.category ?? ''} onChange={(e) => setSettings((s) => ({ ...s, category: e.target.value === '' ? null : Number(e.target.value) }))}>
+          <option value="">Toate categoriile</option>
+          {categories.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+      </label>
 
       <fieldset className="choices">
         <legend>Mărimea grilelor</legend>

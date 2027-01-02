@@ -2008,3 +2008,143 @@ p {
   opacity: 0.7;
   cursor: default;
 }
+
+/* ---------- categorii și propuneri ---------- */
+
+.chips {
+  display: flex;
+  gap: 8px;
+  margin: 0 -16px;
+  padding: 2px 16px 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.chips::-webkit-scrollbar {
+  display: none;
+}
+
+.chip {
+  flex-shrink: 0;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 2.5px solid var(--edge);
+  border-radius: 20px;
+  background: var(--surface);
+  font: 700 15px/1 var(--display);
+  white-space: nowrap;
+}
+
+.chip[aria-pressed='true'] {
+  background: var(--navy);
+  color: #ffffff;
+}
+
+.field select {
+  height: 52px;
+  padding: 0 12px;
+  border: 2.5px solid var(--edge);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--ink);
+  font: 700 16px/1 var(--display);
+}
+
+.propose {
+  height: auto;
+  overflow: visible;
+}
+
+.propose-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.propose-row {
+  display: flex;
+  gap: 8px;
+}
+
+.propose-row input {
+  min-width: 0;
+  height: 46px;
+  padding: 0 10px;
+  border: 2px solid var(--edge);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.propose-row input:first-child {
+  flex: 0 0 34%;
+  font: 800 15px/1 var(--display);
+}
+
+.propose-row input:last-child {
+  flex: 1;
+}
+
+.choice:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.admin-tabs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.admin-tabs button {
+  min-height: 44px;
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 2px solid var(--edge);
+  border-radius: 12px;
+  background: var(--surface);
+  font: 800 16px/1 var(--display);
+}
+
+.admin-tabs button[aria-selected='true'] {
+  background: var(--navy);
+  color: #ffffff;
+}
+
+.admin-badge {
+  min-width: 22px;
+  padding: 3px 6px;
+  border-radius: 11px;
+  background: var(--orange);
+  color: var(--navy);
+  font: 800 13px/1 var(--body);
+  text-align: center;
+}
+
+.admin-by {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.admin-pad {
+  padding: 0 14px 14px;
+}
+
+.admin-proposal {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid #dce3f3;
+}
+
+.admin select {
+  height: 52px;
+  max-width: 240px;
+}

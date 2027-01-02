@@ -224,9 +224,10 @@ function newPlayer(name, ws, bot = false) {
 
 /**
  * Leagă duelurile live de un server HTTP existent, pe calea /ws.
- * @param makePuzzles (size, count) => câte o grilă pentru fiecare jucător, fără cuvinte comune
+ * @param makePuzzles  (size, count, categoryId) => câte o grilă pentru fiecare jucător, fără cuvinte comune
+ * @param findCategory (id) => categoria care se poate juca, sau null
  */
-export function attachLive(httpServer, makePuzzles) {
+export function attachLive(httpServer, makePuzzles, findCategory) {
   /** După ce lista de jucători se schimbă, fiecare află din nou ce loc are. */
   const reseat = (room) => {
     room.players.forEach((p, index) => {
@@ -240,7 +241,7 @@ export function attachLive(httpServer, makePuzzles) {
   const restart = (room, stay) => {
     room.players = stay;
     room.settings.players = stay.length;
-    room.puzzles = makePuzzles(room.settings.size, stay.length);
+    room.puzzles = makePuzzles(room.settings.size, stay.length, room.settings.category);
     room.claims = [];
     room.shieldUntil = Array(stay.length).fill(0);
     for (const p of stay) Object.assign(p, { again: false, energy: RULES.startEnergy, frozenUntil: 0, leftAt: 0 });
@@ -256,7 +257,11 @@ export function attachLive(httpServer, makePuzzles) {
   const handlers = {
     create(ws, m) {
       const s = m.settings && typeof m.settings === 'object' ? m.settings : {};
+      const category = findCategory(s.category);
       const settings = {
+        // Categoria aleasă de gazdă; null înseamnă toată biblioteca.
+        category: category?.id ?? null,
+        categoryName: category?.name ?? null,
         players: s.players === 3 ? 3 : 2,
         size: SIZES.includes(s.size) ? s.size : 8,
         durationMs: DURATIONS.includes(s.durationMs) ? s.durationMs : 180_000,
@@ -265,7 +270,7 @@ export function attachLive(httpServer, makePuzzles) {
       const room = {
         id: newId(5),
         settings,
-        puzzles: makePuzzles(settings.size, settings.players),
+        puzzles: makePuzzles(settings.size, settings.players, settings.category),
         phase: 'lobby',
         players: [newPlayer(cleanName(m.name), ws)],
         claims: [],

@@ -1,6 +1,6 @@
 import type { Puzzle } from './board';
 
-/** Ce alege gazda unui duel; se aplică ambilor jucători. */
+/** Ce alege gazda unui duel; se aplică tuturor jucătorilor. */
 export interface DuelSettings {
   /** Câți jucători: 2 sau 3. */
   players: number;
@@ -8,9 +8,13 @@ export interface DuelSettings {
   size: number;
   durationMs: number;
   attacks: boolean;
+  /** Categoria din care se generează grilele; null = toată biblioteca. */
+  category: number | null;
+  /** Numele categoriei, completat de server. */
+  categoryName?: string | null;
 }
 
-export const DEFAULT_SETTINGS: DuelSettings = { players: 2, size: 8, durationMs: 180_000, attacks: true };
+export const DEFAULT_SETTINGS: DuelSettings = { players: 2, size: 8, durationMs: 180_000, attacks: true, category: null };
 export const DURATION_CHOICES = [120_000, 180_000, 300_000];
 export const SIZE_CHOICES = [
   { size: 7, label: 'Mică', hint: '6–7 cuvinte' },
@@ -19,19 +23,69 @@ export const SIZE_CHOICES = [
 ];
 
 export function describeSettings(s: DuelSettings): string {
-  return `${s.players} jucători · grilă ${s.size}×${s.size} · ${s.durationMs / 60_000} minute · ${s.attacks ? 'cu puteri' : 'fără puteri'}`;
+  return `${s.categoryName ?? 'toate categoriile'} · ${s.players} jucători · grilă ${s.size}×${s.size} · ${s.durationMs / 60_000} minute · ${s.attacks ? 'cu puteri' : 'fără puteri'}`;
+}
+
+/** Eroare de la server, cu codul ei (de exemplu „unauthorized”, „too_few_words”). */
+export class ApiError extends Error {
+  constructor(
+    public code: string,
+    public detail: Record<string, unknown> = {},
+  ) {
+    super(code);
+  }
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, init);
-  if (!res.ok) throw new Error(res.status === 401 ? 'unauthorized' : res.status === 503 ? 'admin_off' : res.status === 400 ? 'invalid' : 'server');
-  return res.json() as Promise<T>;
+  let res: Response;
+  try {
+    res = await fetch(path, init);
+  } catch {
+    throw new ApiError('network');
+  }
+  const body: unknown = await res.json().catch(() => null);
+  if (!res.ok) {
+    const detail = body && typeof body === 'object' ? (body as Record<string, unknown>) : {};
+    throw new ApiError(typeof detail.error === 'string' ? detail.error : 'server', detail);
+  }
+  return body as T;
 }
 
-/** O integramă nouă, generată de server din biblioteca de cuvinte. */
-export function generatePuzzle(size: number): Promise<Puzzle> {
-  return request<Puzzle>(`/api/generate?size=${size}`);
+const json = (method: string, body: unknown, headers: Record<string, string> = {}): RequestInit => ({
+  method,
+  headers: { 'content-type': 'application/json', ...headers },
+  body: JSON.stringify(body),
+});
+
+/* ---------- pentru jucători ---------- */
+
+/** O categorie care se poate juca. `by` e cine a propus-o, dacă vine din comunitate. */
+export interface Category {
+  id: number;
+  slug: string;
+  name: string;
+  description: string;
+  words: number;
+  by: string | null;
 }
+
+export const listCategories = () => request<{ categories: Category[] }>('/api/categories').then((r) => r.categories);
+
+/** O integramă nouă, generată de server din biblioteca de cuvinte. */
+export function generatePuzzle(size: number, category: number | null = null): Promise<Puzzle> {
+  return request<Puzzle>(`/api/generate?size=${size}${category === null ? '' : `&category=${category}`}`);
+}
+
+export interface Proposal {
+  author: string;
+  /** Categoria existentă pentru care propui cuvinte… */
+  categoryId?: number;
+  /** …sau o categorie nouă. */
+  category?: { name: string; description: string };
+  words: { display: string; clue: string }[];
+}
+
+export const sendProposal = (p: Proposal) => request<{ added: number }>('/api/proposals', json('POST', p));
 
 /* ---------- biblioteca de cuvinte (admin) ---------- */
 
@@ -41,23 +95,43 @@ export interface LibraryWord {
   display: string;
   clue: string;
   active: boolean;
+  categoryId: number | null;
+  /** 'proposed' = vine din comunitate și așteaptă aprobarea. */
+  status: 'approved' | 'proposed';
+  proposedBy: string | null;
 }
 
-export type WordInput = Pick<LibraryWord, 'display' | 'clue' | 'active'>;
+export type WordInput = Pick<LibraryWord, 'display' | 'clue' | 'active' | 'categoryId' | 'status'>;
 
-function adminInit(password: string, method: string, body?: unknown): RequestInit {
-  return {
-    method,
-    headers: { authorization: `Bearer ${password}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  };
+export interface LibraryCategory {
+  id: number;
+  slug: string;
+  name: string;
+  description: string;
+  /** active = o văd jucătorii; hidden = doar în admin; proposed = așteaptă aprobarea. */
+  status: 'active' | 'hidden' | 'proposed';
+  proposedBy: string | null;
 }
+
+export type CategoryInput = Pick<LibraryCategory, 'name' | 'description' | 'status'>;
+
+export interface Library {
+  words: LibraryWord[];
+  categories: LibraryCategory[];
+  /** Câte cuvinte active îi trebuie unei categorii ca să apară la jucători. */
+  minCategoryWords: number;
+}
+
+const auth = (pw: string) => ({ authorization: `Bearer ${pw}` });
 
 export const admin = {
-  list: (pw: string) => request<{ words: LibraryWord[] }>('/api/admin/words', adminInit(pw, 'GET')).then((r) => r.words),
-  add: (pw: string, word: WordInput) => request<LibraryWord>('/api/admin/words', adminInit(pw, 'POST', word)),
-  update: (pw: string, id: number, word: WordInput) => request<LibraryWord>(`/api/admin/words/${id}`, adminInit(pw, 'PUT', word)),
-  remove: (pw: string, id: number) => request<unknown>(`/api/admin/words/${id}`, adminInit(pw, 'DELETE')),
+  library: (pw: string) => request<Library>('/api/admin/library', { headers: auth(pw) }),
+  addWord: (pw: string, w: WordInput) => request<LibraryWord>('/api/admin/words', json('POST', w, auth(pw))),
+  updateWord: (pw: string, id: number, w: WordInput) => request<LibraryWord>(`/api/admin/words/${id}`, json('PUT', w, auth(pw))),
+  removeWord: (pw: string, id: number) => request<unknown>(`/api/admin/words/${id}`, { method: 'DELETE', headers: auth(pw) }),
+  addCategory: (pw: string, c: CategoryInput) => request<LibraryCategory>('/api/admin/categories', json('POST', c, auth(pw))),
+  updateCategory: (pw: string, id: number, c: CategoryInput) => request<LibraryCategory>(`/api/admin/categories/${id}`, json('PUT', c, auth(pw))),
+  removeCategory: (pw: string, id: number) => request<unknown>(`/api/admin/categories/${id}`, { method: 'DELETE', headers: auth(pw) }),
 };
 
 /* ---------- ce ține minte telefonul ---------- */

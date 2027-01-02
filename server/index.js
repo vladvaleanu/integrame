@@ -42,10 +42,11 @@ const bank = await createWordBank(store);
 const api = createApi(store, bank, process.env.ADMIN_PASSWORD);
 
 /** Câte o grilă pentru fiecare jucător al unui duel, fără cuvinte comune între ele. */
-function duelPuzzles(size, count) {
+function duelPuzzles(size, count, categoryId) {
   const used = new Set();
+  const title = bank.category(categoryId)?.name;
   return Array.from({ length: count }, () => {
-    const puzzle = generatePuzzle(bank.words(), size, used);
+    const puzzle = generatePuzzle(bank.words(categoryId), size, used, title);
     for (const w of puzzle.words) used.add(w.answer);
     return puzzle;
   });
@@ -83,7 +84,7 @@ const server = createServer(async (req, res) => {
   }
 });
 
-attachLive(server, duelPuzzles);
+attachLive(server, duelPuzzles, bank.category);
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`Integrame ascultă pe portul ${PORT} (date: ${store.kind})`);

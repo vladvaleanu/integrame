@@ -1,20 +1,76 @@
-// Biblioteca de cuvinte. Cu DATABASE_URL stă în Postgres; fără, în memorie
-// (dezvoltare locală: modificările dispar la repornire).
-import { SEED_WORDS } from './words.seed.js';
+// Biblioteca de cuvinte și categoriile ei. Cu DATABASE_URL stau în Postgres;
+// fără, în memorie (dezvoltare locală: modificările dispar la repornire).
+//
+// Un cuvânt:     { id, answer, display, clue, active, categoryId, status, proposedBy }
+// O categorie:   { id, slug, name, description, status, proposedBy }
+//
+// status la cuvinte:   'approved' (în joc) | 'proposed' (așteaptă aprobarea adminului)
+// status la categorii: 'active' (oferită jucătorilor) | 'hidden' (doar în admin) | 'proposed'
+import { SEED_CATEGORIES } from './words.seed.js';
 import { toAnswer } from './generate.js';
 
-const seedRows = () => SEED_WORDS.map(([display, clue]) => ({ answer: toAnswer(display), display, clue, active: true }));
+/** Câte cuvinte active trebuie să aibă o categorie ca să fie oferită jucătorilor. */
+export const MIN_CATEGORY_WORDS = 15;
+
+/** „Muzică și filme” → „muzica-si-filme”. */
+function slugify(name) {
+  return (
+    toAnswer(name)
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 40) || 'categorie'
+  );
+}
+
+function uniqueSlug(name, taken) {
+  const base = slugify(name);
+  let slug = base;
+  for (let n = 2; taken.has(slug); n++) slug = `${base}-${n}`;
+  return slug;
+}
 
 function memoryStore() {
-  let nextId = 1;
-  const words = seedRows().map((w) => ({ id: nextId++, ...w }));
+  let nextCat = 1;
+  let nextWord = 1;
+  const categories = [];
+  const words = [];
+  for (const c of SEED_CATEGORIES) {
+    const id = nextCat++;
+    categories.push({ id, slug: c.slug, name: c.name, description: c.description, status: 'active', proposedBy: null });
+    for (const [display, clue] of c.words) {
+      words.push({ id: nextWord++, answer: toAnswer(display), display, clue, active: true, categoryId: id, status: 'approved', proposedBy: null });
+    }
+  }
+
   return {
     kind: 'memory',
+    async listCategories() {
+      return categories.map((c) => ({ ...c }));
+    },
+    async addCategory(c) {
+      const row = { id: nextCat++, slug: uniqueSlug(c.name, new Set(categories.map((x) => x.slug))), ...c };
+      categories.push(row);
+      return { ...row };
+    },
+    async updateCategory(id, c) {
+      const row = categories.find((x) => x.id === id);
+      if (!row) return null;
+      Object.assign(row, c);
+      return { ...row };
+    },
+    async deleteCategory(id) {
+      const i = categories.findIndex((x) => x.id === id);
+      if (i === -1) return false;
+      categories.splice(i, 1);
+      for (const w of words) if (w.categoryId === id) w.categoryId = null;
+      return true;
+    },
     async listWords() {
       return words.map((w) => ({ ...w }));
     },
     async addWord(w) {
-      const row = { id: nextId++, ...w };
+      const row = { id: nextWord++, ...w };
       words.push(row);
       return { ...row };
     },
@@ -37,6 +93,15 @@ async function postgresStore(url) {
   const { default: pg } = await import('pg');
   const pool = new pg.Pool({ connectionString: url, max: 5 });
   await pool.query(`
+    CREATE TABLE IF NOT EXISTS categories (
+      id          serial PRIMARY KEY,
+      slug        text NOT NULL UNIQUE,
+      name        text NOT NULL,
+      description text NOT NULL DEFAULT '',
+      status      text NOT NULL DEFAULT 'active',
+      proposed_by text,
+      created_at  timestamptz NOT NULL DEFAULT now()
+    );
     CREATE TABLE IF NOT EXISTS words (
       id         serial PRIMARY KEY,
       answer     text NOT NULL,
@@ -45,30 +110,83 @@ async function postgresStore(url) {
       active     boolean NOT NULL DEFAULT true,
       created_at timestamptz NOT NULL DEFAULT now()
     );
+    ALTER TABLE words ADD COLUMN IF NOT EXISTS category_id integer REFERENCES categories(id) ON DELETE SET NULL;
+    ALTER TABLE words ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'approved';
+    ALTER TABLE words ADD COLUMN IF NOT EXISTS proposed_by text;
     CREATE INDEX IF NOT EXISTS words_answer_idx ON words (answer);
+    CREATE INDEX IF NOT EXISTS words_category_idx ON words (category_id);
   `);
 
-  const { rows } = await pool.query('SELECT count(*)::int AS n FROM words');
-  if (rows[0].n === 0) {
-    const seed = seedRows();
-    await pool.query(
-      'INSERT INTO words (answer, display, clue) SELECT * FROM unnest($1::text[], $2::text[], $3::text[])',
-      [seed.map((w) => w.answer), seed.map((w) => w.display), seed.map((w) => w.clue)],
-    );
+  // Prima pornire cu categorii: le creăm pe cele de bază. Dacă biblioteca e goală o umplem;
+  // dacă există deja (dinainte de categorii), doar îi așezăm cuvintele în categoriile lor.
+  const catCount = (await pool.query('SELECT count(*)::int AS n FROM categories')).rows[0].n;
+  if (catCount === 0) {
+    const empty = (await pool.query('SELECT count(*)::int AS n FROM words')).rows[0].n === 0;
+    for (const c of SEED_CATEGORIES) {
+      const { rows } = await pool.query('INSERT INTO categories (slug, name, description) VALUES ($1, $2, $3) RETURNING id', [c.slug, c.name, c.description]);
+      const id = rows[0].id;
+      const answers = c.words.map(([display]) => toAnswer(display));
+      if (empty) {
+        await pool.query(
+          'INSERT INTO words (answer, display, clue, category_id) SELECT a, d, c, $4 FROM unnest($1::text[], $2::text[], $3::text[]) AS t(a, d, c)',
+          [answers, c.words.map(([display]) => display), c.words.map(([, clue]) => clue), id],
+        );
+      } else {
+        await pool.query('UPDATE words SET category_id = $1 WHERE category_id IS NULL AND answer = ANY($2::text[])', [id, answers]);
+      }
+    }
   }
 
-  const COLS = 'id, answer, display, clue, active';
+  const CAT = 'id, slug, name, description, status, proposed_by AS "proposedBy"';
+  const WORD = 'id, answer, display, clue, active, category_id AS "categoryId", status, proposed_by AS "proposedBy"';
   return {
     kind: 'postgres',
+    async listCategories() {
+      return (await pool.query(`SELECT ${CAT} FROM categories ORDER BY name`)).rows;
+    },
+    async addCategory(c) {
+      const taken = new Set((await pool.query('SELECT slug FROM categories')).rows.map((r) => r.slug));
+      const res = await pool.query(`INSERT INTO categories (slug, name, description, status, proposed_by) VALUES ($1, $2, $3, $4, $5) RETURNING ${CAT}`, [
+        uniqueSlug(c.name, taken),
+        c.name,
+        c.description,
+        c.status,
+        c.proposedBy,
+      ]);
+      return res.rows[0];
+    },
+    async updateCategory(id, c) {
+      const res = await pool.query(`UPDATE categories SET name = $2, description = $3, status = $4 WHERE id = $1 RETURNING ${CAT}`, [id, c.name, c.description, c.status]);
+      return res.rows[0] ?? null;
+    },
+    async deleteCategory(id) {
+      return (await pool.query('DELETE FROM categories WHERE id = $1', [id])).rowCount === 1;
+    },
     async listWords() {
-      return (await pool.query(`SELECT ${COLS} FROM words ORDER BY answer, id`)).rows;
+      return (await pool.query(`SELECT ${WORD} FROM words ORDER BY answer, id`)).rows;
     },
     async addWord(w) {
-      const res = await pool.query(`INSERT INTO words (answer, display, clue, active) VALUES ($1, $2, $3, $4) RETURNING ${COLS}`, [w.answer, w.display, w.clue, w.active]);
+      const res = await pool.query(`INSERT INTO words (answer, display, clue, active, category_id, status, proposed_by) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING ${WORD}`, [
+        w.answer,
+        w.display,
+        w.clue,
+        w.active,
+        w.categoryId,
+        w.status,
+        w.proposedBy,
+      ]);
       return res.rows[0];
     },
     async updateWord(id, w) {
-      const res = await pool.query(`UPDATE words SET answer = $2, display = $3, clue = $4, active = $5 WHERE id = $1 RETURNING ${COLS}`, [id, w.answer, w.display, w.clue, w.active]);
+      const res = await pool.query(`UPDATE words SET answer = $2, display = $3, clue = $4, active = $5, category_id = $6, status = $7 WHERE id = $1 RETURNING ${WORD}`, [
+        id,
+        w.answer,
+        w.display,
+        w.clue,
+        w.active,
+        w.categoryId,
+        w.status,
+      ]);
       return res.rows[0] ?? null;
     },
     async deleteWord(id) {
@@ -82,14 +200,34 @@ export async function createStore(databaseUrl) {
 }
 
 /**
- * Cuvintele active, ținute în memorie pentru generator. Adminul apelează
- * `refresh()` după fiecare modificare, ca următoarea grilă să o vadă imediat.
+ * Ce folosește jocul din bibliotecă, ținut în memorie: cuvintele aprobate și active,
+ * plus categoriile pe care le pot alege jucătorii. Adminul apelează `refresh()` după
+ * fiecare modificare, ca următoarea grilă să o vadă imediat.
  */
 export async function createWordBank(store) {
-  let active = [];
+  let words = [];
+  let playable = [];
+
   const refresh = async () => {
-    active = (await store.listWords()).filter((w) => w.active).map((w) => ({ answer: w.answer, display: w.display, clue: w.clue }));
+    const [allWords, allCats] = await Promise.all([store.listWords(), store.listCategories()]);
+    words = allWords.filter((w) => w.active && w.status === 'approved').map((w) => ({ answer: w.answer, display: w.display, clue: w.clue, categoryId: w.categoryId }));
+    playable = allCats
+      .filter((c) => c.status === 'active')
+      .map((c) => ({ id: c.id, slug: c.slug, name: c.name, description: c.description, by: c.proposedBy, words: words.filter((w) => w.categoryId === c.id).length }))
+      .filter((c) => c.words >= MIN_CATEGORY_WORDS)
+      .sort((a, b) => b.words - a.words);
   };
   await refresh();
-  return { words: () => active, refresh };
+
+  return {
+    /** Categoriile pe care le pot alege jucătorii. */
+    categories: () => playable,
+    category: (id) => playable.find((c) => c.id === id) ?? null,
+    /**
+     * Cuvintele pentru generator. Cu o categorie, cele din ea sunt marcate `pref`:
+     * generatorul le folosește întâi și completează din restul bibliotecii doar dacă rămâne fără.
+     */
+    words: (categoryId = null) => (categoryId === null ? words : words.map((w) => ({ ...w, pref: w.categoryId === categoryId }))),
+    refresh,
+  };
 }
