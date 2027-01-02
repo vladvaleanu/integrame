@@ -27,18 +27,6 @@ function Lock() {
   );
 }
 
-/** Grila în miniatură: doar culorile, fără litere. Arată dintr-o privire cine ce a luat. */
-export function MiniBoard({ board, tones }: { board: Board; tones: (Tone | undefined)[] }) {
-  const style = { '--cols': board.puzzle.cols } as CSSProperties;
-  return (
-    <span className="mini" style={style} aria-hidden="true">
-      {board.cells.map((cell, i) => (
-        <span key={i} className={cell.kind === 'letter' ? `mini-cell${tones[i] ? ` t-${tones[i]}` : ''}` : 'mini-cell is-off'} />
-      ))}
-    </span>
-  );
-}
-
 function Snowflake() {
   return (
     <svg className="cell-ice" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">

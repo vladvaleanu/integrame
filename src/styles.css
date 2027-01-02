@@ -1331,121 +1331,274 @@ p {
   }
 }
 
-/* ---------- duel pe două grile ---------- */
+/* ---------- duel pe două grile: arena ---------- */
+
+/* Înregistrată ca lungime, ca mărimea căsuței să se poată anima când schimbi grila. */
+@property --cell {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 40px;
+}
 
 .match {
-  --chrome: 476px;
-}
-
-.match h1.timer {
-  margin: 0;
-}
-
-.tabs {
-  display: flex;
   gap: 8px;
+  padding: 10px 10px calc(10px + env(safe-area-inset-bottom));
+  /* înălțimea rămasă pentru cele două grile, după bara de scor, definiție, puteri și tastatură */
+  --avail: calc(100dvh - 346px);
+  --big: min(
+    calc((min(100vw, 430px) - 26px - (var(--cols) - 1) * 2px) / var(--cols)),
+    calc((var(--avail) * 0.68 - (var(--rows) - 1) * 2px) / var(--rows)),
+    46px
+  );
+  --small: calc((var(--avail) * 0.32 - (var(--rows) - 1) * 1px) / var(--rows));
 }
 
-.tab {
+.arena {
   flex: 1;
-  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+}
+
+.arena-row {
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 6px 8px;
+  justify-content: center;
+  gap: 10px;
+}
+
+.arena-row.is-blocked {
+  animation: shake 300ms;
+}
+
+.arena-board {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.arena-board.is-jolted {
+  animation: jolt 420ms;
+}
+
+.match .board {
+  --cell: var(--big);
+  margin: 0;
+  box-shadow: none;
+  transition: --cell 240ms ease, border-color 240ms;
+}
+
+.match .is-mini .board {
+  --cell: var(--small);
+  gap: 1px;
+  border-width: 2px;
+  border-radius: 10px;
+}
+
+.match .is-mini .def-num,
+.match .secret-mark {
+  display: none;
+}
+
+.match .is-focus.is-mine .board {
+  border-color: var(--orange);
+}
+
+.match .is-focus.is-theirs .board {
+  border-color: var(--blue);
+}
+
+.match.is-frozen .is-focus .board {
+  border-color: var(--ice);
+  filter: saturate(0.5) brightness(1.15);
+}
+
+.match.is-frozen .key {
+  background: #3d5566;
+  color: var(--ice);
+}
+
+/* peste grila micșorată: o atingere oriunde o aduce în față */
+.arena-cover {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+}
+
+.side-card {
+  flex: 1;
+  min-width: 0;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 10px;
   border: 2.5px solid var(--edge);
   border-radius: 14px;
   background: var(--surface);
   color: #ffffff;
   text-align: left;
+  animation: drop-in 240ms;
 }
 
-.tab[aria-pressed='true'] {
-  border-color: var(--yellow);
-  background: #2a2f57;
+.side-card:active {
+  transform: translateY(2px);
 }
 
-.tab-text {
+.side-top {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.side-card .avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  font-size: 15px;
+}
+
+.side-name {
   min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
 
-.tab-text strong {
+.side-name strong {
   font: 800 15px/1.1 var(--display);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.tab-text span {
+.side-name span {
   font-size: 12px;
   font-weight: 600;
   color: var(--muted);
 }
 
-.mini {
-  width: 44px;
-  height: 44px;
-  flex-shrink: 0;
-  display: grid;
-  grid-template-columns: repeat(var(--cols), 1fr);
-  gap: 1px;
+.side-cta {
+  align-self: flex-start;
+  padding: 5px 9px;
+  border-radius: 9px;
+  font: 800 13px/1.1 var(--display);
+  color: #12142b;
 }
 
-.mini-cell {
-  border-radius: 1.5px;
-  background: #4a5080;
+.side-them .side-cta {
+  background: var(--yellow);
 }
 
-.mini-cell.is-off {
-  background: transparent;
-}
-
-.mini-cell.t-me {
+.side-me .side-cta {
   background: var(--orange);
 }
 
-.mini-cell.t-bot {
+/* bara dintre grile: scor, ceas și cine conduce */
+.vs {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 34px;
+}
+
+.vs-score {
+  min-width: 44px;
+  font: 800 26px/1 var(--display);
+  font-variant-numeric: tabular-nums;
+  animation: pop 320ms;
+}
+
+.vs-me {
+  color: var(--orange);
+  text-align: left;
+}
+
+.vs-them {
+  color: #7d97ff;
+  text-align: right;
+}
+
+.vs-bar {
+  position: relative;
+  flex: 1;
+  height: 12px;
+  border-radius: 7px;
   background: var(--blue);
 }
 
-.mini-cell.t-blocked {
-  background: #0a0b1a;
-  outline: 1px solid #5a607f;
-}
-
-.pane {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  width: 100%;
-}
-
-.cell.letter.t-blocked,
-.cell.def.t-blocked {
-  background: #0a0b1a;
-  color: #8189ad;
-}
-
-.board-wrap.is-frozen .board {
-  outline: 4px solid var(--ice);
-  filter: saturate(0.5) brightness(1.15);
-}
-
-.banner-float {
+.vs-fill {
   position: absolute;
-  top: 8px;
-  left: 16px;
-  right: 16px;
-  z-index: 4;
-  animation: drop-in 180ms;
+  inset: 0 auto 0 0;
+  border-radius: 7px 0 0 7px;
+  background: var(--orange);
+  transition: width 400ms cubic-bezier(0.3, 1.5, 0.6, 1);
+}
+
+.match h1.timer {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  margin: 0;
+  padding: 5px 11px;
+  transform: translate(-50%, -50%);
+  border: 3px solid var(--bg);
+  border-radius: 12px;
+  box-shadow: none;
+  font-size: 20px;
+}
+
+.match h1.timer.is-low {
+  animation: none;
+}
+
+.vs-delta {
+  position: absolute;
+  left: 4px;
+  top: -4px;
+  font: 800 22px/1 var(--display);
+  color: var(--yellow);
+  pointer-events: none;
+  animation: float-up 900ms forwards;
+}
+
+.clue-slot {
+  min-height: 58px;
+}
+
+.match .clue-card {
+  min-height: 58px;
+  padding: 4px;
+}
+
+.match .clue-text {
+  font-size: 16px;
+}
+
+.match .clue-meta {
+  margin-top: 1px;
+  font-size: 12px;
 }
 
 .match .attack {
-  height: 46px;
+  height: 42px;
+  border-radius: 12px;
 }
 
 .match .attack-name {
   font-size: 15px;
+}
+
+.match .attack-cost {
+  font-size: 11px;
 }
 
 .attack-shield:not(:disabled) {
@@ -1456,10 +1609,61 @@ p {
   width: 58px;
 }
 
+.match .key {
+  height: 40px;
+}
+
+.match .keyboard {
+  margin-top: 0;
+  gap: 6px;
+}
+
+.cell.letter.t-blocked,
+.cell.def.t-blocked {
+  background: #0a0b1a;
+  color: #8189ad;
+}
+
+.banner-float {
+  position: absolute;
+  top: 8px;
+  left: 12px;
+  right: 12px;
+  z-index: 4;
+  animation: drop-in 180ms;
+}
+
 .countdown span {
   max-width: 280px;
   text-align: center;
   line-height: 1.35;
+}
+
+@keyframes float-up {
+  from {
+    transform: translateY(6px) scale(0.6);
+    opacity: 0;
+  }
+  25% {
+    transform: translateY(-10px) scale(1.25);
+    opacity: 1;
+  }
+  to {
+    transform: translateY(-34px) scale(1);
+    opacity: 0;
+  }
+}
+
+@keyframes jolt {
+  20% {
+    transform: translateX(-6px) rotate(-2deg);
+  }
+  45% {
+    transform: translateX(6px) rotate(2deg);
+  }
+  70% {
+    transform: translateX(-3px);
+  }
 }
 
 /* ---------- admin: biblioteca de cuvinte ---------- */
