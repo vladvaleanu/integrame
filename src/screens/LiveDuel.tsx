@@ -32,10 +32,11 @@ type Peek = Extract<ServerMsg, { t: 'peek' }>;
 type GameEvent = { seq: number; msg: Extract<ServerMsg, { t: 'hit' | 'did' | 'note' }> };
 
 const ERRORS: Record<string, string> = {
-  not_found: 'Camera nu mai există. Cere un link nou.',
+  not_found: 'Camera nu există sau s-a închis. Verifică codul ori cere un link nou.',
   full: 'Duelul a început deja sau camera e plină.',
   invalid: 'Ceva n-a mers la crearea camerei.',
   closed: 'Gazda a închis camera.',
+  same_account: 'Ești deja în această cameră cu același cont.',
 };
 
 export function LiveDuel({ entry, onHome }: Props) {
@@ -148,7 +149,11 @@ export function LiveDuel({ entry, onHome }: Props) {
           <h1>{you === 0 ? 'Trimite linkul' : 'Ești în cameră'}</h1>
           <p>Meciul pornește singur, pentru toți, în clipa în care s-au ocupat toate locurile.</p>
         </header>
-        <ShareLink url={liveUrl(snap.room)} text="Hai la un duel de integrame. Te aștept în cameră." cta="Trimite invitația" />
+        <div className="room-code">
+          <span>Codul camerei</span>
+          <strong>{snap.code}</strong>
+        </div>
+        <ShareLink url={liveUrl(snap.room)} text={`Hai la un duel de integrame. Codul camerei: ${snap.code}`} cta="Trimite invitația" />
         <div className="waiting" role="status">
           <span className="waiting-dot" />
           {snap.players.length} din {snap.seats} au intrat: {snap.players.map((p) => p.name).join(', ')}

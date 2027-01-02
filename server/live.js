@@ -40,6 +40,30 @@ const RULES = {
 const DURATIONS = [120_000, 180_000, 300_000];
 
 const rooms = new Map();
+/** Codul scurt al fiecărei camere → id-ul ei. Codul e ce dictezi unui prieten; id-ul e în link. */
+const codes = new Map();
+const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // fără 0/O și 1/I, ușor de confundat
+/** Ce se întâmplă când se termină un meci (salvarea în istoric). Setat de attachLive. */
+let onMatchOver = null;
+
+function newCode() {
+  for (;;) {
+    const bytes = randomBytes(5);
+    const code = Array.from(bytes, (b) => CODE_LETTERS[b % CODE_LETTERS.length]).join('');
+    if (!codes.has(code)) return code;
+  }
+}
+
+/** Găsește o cameră după id (din link) sau după cod (tastat de mână, fără să conteze majusculele). */
+function findRoom(key) {
+  if (typeof key !== 'string') return undefined;
+  return rooms.get(key) ?? rooms.get(codes.get(key.trim().toUpperCase()));
+}
+
+function dropRoom(room) {
+  rooms.delete(room.id);
+  codes.delete(room.code);
+}
 
 const newId = (bytes) => randomBytes(bytes).toString('base64url');
 const int = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
@@ -64,6 +88,7 @@ function snapshot(room, now, full) {
   return {
     t: 'state',
     room: room.id,
+    code: room.code,
     phase: room.phase,
     settings: room.settings,
     seats: room.settings.players,
@@ -104,6 +129,25 @@ function finish(room, reason) {
   room.reason = reason;
   room.winner = top.length === 1 ? top[0] : null; // egalitate în frunte: niciun câștigător
   room.overAt = Date.now();
+
+  // Meciul intră în istoricul jucătorilor cu cont. Locul: după scor, cu cei ieșiți la coadă.
+  const order = room.players.map((_, i) => i).sort((a, b) => Number(room.players[a].out) - Number(room.players[b].out) || s[b] - s[a]);
+  onMatchOver?.({
+    category: room.settings.categoryName,
+    size: room.settings.size,
+    seats: room.players.length,
+    durationMs: room.settings.durationMs,
+    hasBot: room.players.some((p) => p.bot),
+    players: room.players.map((p, i) => ({
+      userId: p.userId,
+      name: p.name,
+      score: s[i],
+      raids: room.claims.filter((c) => c.who === i && c.board !== i).length,
+      place: order.indexOf(i) + 1,
+      won: room.winner === i,
+      bot: p.bot,
+    })),
+  });
 }
 
 const openWords = (room, board) => room.puzzles[board].words.map((_, i) => i).filter((w) => !room.claims.some((c) => c.board === board && c.word === w));
@@ -180,11 +224,11 @@ function tick() {
   const now = Date.now();
   for (const room of rooms.values()) {
     if (room.phase === 'lobby') {
-      if (now - room.createdAt > RULES.lobbyTtlMs) rooms.delete(room.id);
+      if (now - room.createdAt > RULES.lobbyTtlMs) dropRoom(room);
       continue;
     }
     if (room.phase === 'over') {
-      if (now - room.overAt > RULES.overTtlMs) rooms.delete(room.id);
+      if (now - room.overAt > RULES.overTtlMs) dropRoom(room);
       continue;
     }
     if (room.phase === 'countdown' && now >= room.startAt) {
@@ -218,16 +262,23 @@ function tick() {
   }
 }
 
+/** Un jucător cu cont joacă sub numele contului; ceilalți, sub numele scris de ei. */
 function newPlayer(name, ws, bot = false) {
-  return { name, token: newId(12), ws, bot, out: false, again: false, energy: RULES.startEnergy, energyAt: 0, leftAt: 0, frozenUntil: 0, nextMoveAt: 0, nextPowerAt: 0 };
+  const user = ws?.user ?? null;
+  return { name: user ? user.displayName : name, userId: user?.id ?? null, token: newId(12), ws, bot, out: false, again: false, energy: RULES.startEnergy, energyAt: 0, leftAt: 0, frozenUntil: 0, nextMoveAt: 0, nextPowerAt: 0 };
 }
 
 /**
  * Leagă duelurile live de un server HTTP existent, pe calea /ws.
  * @param makePuzzles  (size, count, categoryId) => câte o grilă pentru fiecare jucător, fără cuvinte comune
  * @param findCategory (id) => categoria care se poate juca, sau null
+ * @param hooks        userOf(req) => contul din spatele conexiunii; onMatch(meci) => salvează un meci terminat
  */
-export function attachLive(httpServer, makePuzzles, findCategory) {
+export function attachLive(httpServer, makePuzzles, findCategory, hooks = {}) {
+  onMatchOver = (match) => {
+    Promise.resolve(hooks.onMatch?.(match)).catch((err) => console.error('meciul nu a putut fi salvat', err));
+  };
+
   /** După ce lista de jucători se schimbă, fiecare află din nou ce loc are. */
   const reseat = (room) => {
     room.players.forEach((p, index) => {
@@ -269,6 +320,7 @@ export function attachLive(httpServer, makePuzzles, findCategory) {
       };
       const room = {
         id: newId(5),
+        code: newCode(),
         settings,
         puzzles: makePuzzles(settings.size, settings.players, settings.category),
         phase: 'lobby',
@@ -290,21 +342,24 @@ export function attachLive(httpServer, makePuzzles, findCategory) {
         room.startAt = Date.now() + RULES.countdownMs;
       }
       rooms.set(room.id, room);
+      codes.set(room.code, room.id);
       ws.seat = { room: room.id, index: 0 };
       send(ws, { t: 'joined', room: room.id, token: room.players[0].token, you: 0 });
       broadcast(room, true);
     },
 
     peek(ws, m) {
-      const room = rooms.get(m.room);
+      const room = findRoom(m.room);
       if (!room) return send(ws, { t: 'error', code: 'not_found' });
       send(ws, { t: 'peek', host: room.players[0].name, names: room.players.map((p) => p.name), settings: room.settings, open: room.phase === 'lobby' && room.players.length < room.settings.players });
     },
 
     join(ws, m) {
-      const room = rooms.get(m.room);
+      const room = findRoom(m.room);
       if (!room) return send(ws, { t: 'error', code: 'not_found' });
       if (room.phase !== 'lobby' || room.players.length >= room.settings.players) return send(ws, { t: 'error', code: 'full' });
+      // Același cont nu poate ocupa două locuri: altfel și-ar putea fabrica victorii singur.
+      if (ws.user && room.players.some((p) => p.userId === ws.user.id)) return send(ws, { t: 'error', code: 'same_account' });
       const player = newPlayer(cleanName(m.name), ws);
       const index = room.players.push(player) - 1;
       // Meciul pornește când s-au ocupat toate locurile.
@@ -354,7 +409,7 @@ export function attachLive(httpServer, makePuzzles, findCategory) {
             if (p.ws) p.ws.seat = null;
             send(p.ws, { t: 'error', code: 'closed' });
           }
-          rooms.delete(room.id);
+          dropRoom(room);
         } else {
           room.players.splice(index, 1);
           reseat(room);
@@ -383,12 +438,20 @@ export function attachLive(httpServer, makePuzzles, findCategory) {
   httpServer.on('upgrade', (req, socket, head) => {
     const { pathname } = new URL(req.url ?? '/', 'http://localhost');
     if (pathname !== '/ws') return; // alte upgrade-uri (de exemplu HMR-ul Vite) nu sunt ale noastre
-    wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws));
+    wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
   });
 
-  wss.on('connection', (ws) => {
+  wss.on('connection', (ws, req) => {
     ws.seat = null;
-    ws.on('message', (raw) => {
+    ws.user = null;
+    // Aflăm contul o singură dată, la conectare; mesajele așteaptă până se știe.
+    const ready = Promise.resolve(hooks.userOf?.(req))
+      .then((user) => {
+        ws.user = user ?? null;
+      })
+      .catch(() => undefined);
+    ws.on('message', async (raw) => {
+      await ready;
       let m;
       try {
         m = JSON.parse(raw.toString());

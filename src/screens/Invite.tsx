@@ -1,7 +1,16 @@
 import { useState } from 'react';
 import { type Category, type DuelSettings, DEFAULT_SETTINGS, DURATION_CHOICES, SIZE_CHOICES, saveName, savedName } from '../game/api';
+import { session } from '../game/account';
 
 export function NameField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  // Cu cont, numele e cel al contului: serverul îl folosește oricum pe acela.
+  if (session.user) {
+    return (
+      <p className="playing-as">
+        Joci ca <strong>{session.user.displayName}</strong>
+      </p>
+    );
+  }
   return (
     <label className="field">
       <span>Numele tău</span>

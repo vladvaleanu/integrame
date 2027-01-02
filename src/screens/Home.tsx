@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import type { Puzzle } from '../game/board';
 import type { Category } from '../game/api';
+import type { User } from '../game/account';
+import { Avatar } from './Account';
 import { RulesSheet } from '../components/Sheets';
 
 interface Props {
@@ -12,15 +14,33 @@ interface Props {
   onGenerated: (category: number | null) => void;
   onDuel: () => void;
   onPropose: () => void;
+  /** Contul curent, dacă jucătorul e autentificat. */
+  me: User | null;
+  onAccount: () => void;
+  onLeaderboard: () => void;
+  /** Intră într-o cameră de duel după codul ei. */
+  onJoinCode: (code: string) => void;
   busy: boolean;
 }
 
-export function Home({ puzzles, categories, onSolo, onGenerated, onDuel, onPropose, busy }: Props) {
+export function Home({ puzzles, categories, onSolo, onGenerated, onDuel, onPropose, me, onAccount, onLeaderboard, onJoinCode, busy }: Props) {
   const [rules, setRules] = useState(false);
+  const [code, setCode] = useState('');
   const [category, setCategory] = useState<number | null>(null);
   const picked = categories.find((c) => c.id === category) ?? null;
   return (
     <main className="screen home">
+      <button className="account-chip" onClick={onAccount}>
+        {me ? (
+          <>
+            <Avatar name={me.displayName} color={me.color} size={32} />
+            <span>{me.displayName}</span>
+          </>
+        ) : (
+          <span>Intră în cont</span>
+        )}
+      </button>
+
       <header className="home-head">
         <div className="home-logo" aria-hidden="true">
           <span>I</span>
@@ -37,9 +57,26 @@ export function Home({ puzzles, categories, onSolo, onGenerated, onDuel, onPropo
           <span className="big-btn-title">Duel în 2 sau în 3</span>
           <span className="big-btn-sub">Fiecare cu grila lui: rezolvi pe a ta, ataci pe ale celorlalți</span>
         </button>
-        <button className="text-btn" onClick={() => setRules(true)}>
-          Cum se joacă duelul
-        </button>
+        <form
+          className="code-row"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (code.trim().length >= 4) onJoinCode(code.trim().toUpperCase());
+          }}
+        >
+          <input aria-label="Codul camerei" value={code} maxLength={8} autoCapitalize="characters" autoComplete="off" spellCheck={false} placeholder="Ai un cod? Scrie-l aici" onChange={(e) => setCode(e.target.value.toUpperCase())} />
+          <button className="secondary-btn" disabled={code.trim().length < 4}>
+            Intră
+          </button>
+        </form>
+        <div className="link-row">
+          <button className="text-btn" onClick={() => setRules(true)}>
+            Cum se joacă duelul
+          </button>
+          <button className="text-btn" onClick={onLeaderboard}>
+            Clasament
+          </button>
+        </div>
       </section>
 
       <section className="home-section">

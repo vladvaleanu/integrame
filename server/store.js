@@ -1,7 +1,8 @@
 // Biblioteca de cuvinte și categoriile ei. Cu DATABASE_URL stau în Postgres;
 // fără, în memorie (dezvoltare locală: modificările dispar la repornire).
 //
-// Un cuvânt:     { id, answer, display, clue, active, categoryId, status, proposedBy }
+// Un cuvânt:     { id, answer, display, clue, active, categoryId, status, proposedBy, proposerId }
+//                proposerId e contul celui care l-a propus, dacă era autentificat.
 // O categorie:   { id, slug, name, description, status, proposedBy }
 //
 // status la cuvinte:   'approved' (în joc) | 'proposed' (așteaptă aprobarea adminului)
@@ -39,7 +40,7 @@ function memoryStore() {
     const id = nextCat++;
     categories.push({ id, slug: c.slug, name: c.name, description: c.description, status: 'active', proposedBy: null });
     for (const [display, clue] of c.words) {
-      words.push({ id: nextWord++, answer: toAnswer(display), display, clue, active: true, categoryId: id, status: 'approved', proposedBy: null });
+      words.push({ id: nextWord++, answer: toAnswer(display), display, clue, active: true, categoryId: id, status: 'approved', proposedBy: null, proposerId: null });
     }
   }
 
@@ -86,6 +87,9 @@ function memoryStore() {
       words.splice(i, 1);
       return true;
     },
+    async countContributions(userId) {
+      return words.filter((w) => w.proposerId === userId && w.status === 'approved').length;
+    },
   };
 }
 
@@ -113,6 +117,7 @@ async function postgresStore(url) {
     ALTER TABLE words ADD COLUMN IF NOT EXISTS category_id integer REFERENCES categories(id) ON DELETE SET NULL;
     ALTER TABLE words ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'approved';
     ALTER TABLE words ADD COLUMN IF NOT EXISTS proposed_by text;
+    ALTER TABLE words ADD COLUMN IF NOT EXISTS proposer_id integer;
     CREATE INDEX IF NOT EXISTS words_answer_idx ON words (answer);
     CREATE INDEX IF NOT EXISTS words_category_idx ON words (category_id);
   `);
@@ -138,7 +143,7 @@ async function postgresStore(url) {
   }
 
   const CAT = 'id, slug, name, description, status, proposed_by AS "proposedBy"';
-  const WORD = 'id, answer, display, clue, active, category_id AS "categoryId", status, proposed_by AS "proposedBy"';
+  const WORD = 'id, answer, display, clue, active, category_id AS "categoryId", status, proposed_by AS "proposedBy", proposer_id AS "proposerId"';
   return {
     kind: 'postgres',
     async listCategories() {
@@ -166,7 +171,7 @@ async function postgresStore(url) {
       return (await pool.query(`SELECT ${WORD} FROM words ORDER BY answer, id`)).rows;
     },
     async addWord(w) {
-      const res = await pool.query(`INSERT INTO words (answer, display, clue, active, category_id, status, proposed_by) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING ${WORD}`, [
+      const res = await pool.query(`INSERT INTO words (answer, display, clue, active, category_id, status, proposed_by, proposer_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING ${WORD}`, [
         w.answer,
         w.display,
         w.clue,
@@ -174,6 +179,7 @@ async function postgresStore(url) {
         w.categoryId,
         w.status,
         w.proposedBy,
+        w.proposerId ?? null,
       ]);
       return res.rows[0];
     },
@@ -191,6 +197,9 @@ async function postgresStore(url) {
     },
     async deleteWord(id) {
       return (await pool.query('DELETE FROM words WHERE id = $1', [id])).rowCount === 1;
+    },
+    async countContributions(userId) {
+      return (await pool.query("SELECT count(*)::int AS n FROM words WHERE proposer_id = $1 AND status = 'approved'", [userId])).rows[0].n;
     },
   };
 }

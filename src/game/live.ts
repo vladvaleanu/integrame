@@ -14,6 +14,8 @@ export interface Claim {
 /** Starea unei camere, așa cum o trimite serverul la fiecare schimbare. */
 export interface LiveState {
   room: string;
+  /** Codul scurt al camerei, de dictat sau tastat în loc de link. */
+  code: string;
   phase: LivePhase;
   settings: DuelSettings;
   /** Câte locuri are camera. Meciul pornește când s-au ocupat toate. */
@@ -45,7 +47,7 @@ export type ServerMsg =
   | { t: 'hit'; kind: 'freeze' | 'fog'; ms: number; by: string }
   | { t: 'did'; kind: AttackKind; to: string }
   | { t: 'note'; code: 'shielded' }
-  | { t: 'error'; code: 'not_found' | 'full' | 'invalid' | 'closed' };
+  | { t: 'error'; code: 'not_found' | 'full' | 'invalid' | 'closed' | 'same_account' };
 
 export type ClientMsg =
   | { t: 'create'; name: string; settings: DuelSettings; bot?: boolean }

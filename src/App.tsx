@@ -8,6 +8,8 @@ import { DuelSetup } from './screens/Invite';
 import { LiveDuel, type LiveEntry } from './screens/LiveDuel';
 import { Admin } from './screens/Admin';
 import { Propose } from './screens/Propose';
+import { AuthScreen, LeaderboardScreen, ProfileScreen } from './screens/Account';
+import { type User, fetchMe } from './game/account';
 
 type Route =
   | { name: 'home' }
@@ -18,6 +20,11 @@ type Route =
   | { name: 'duel'; entry: LiveEntry }
   /** Pagina prin care jucătorii propun cuvinte și categorii (/propune). */
   | { name: 'propose' }
+  /** Intrare în cont sau cont nou (/cont). */
+  | { name: 'auth' }
+  /** Profilul unui jucător (/u/:username). */
+  | { name: 'profile'; username: string }
+  | { name: 'leaderboard' }
   | { name: 'admin' };
 
 const SOLO_SIZE = 8;
@@ -25,6 +32,10 @@ const SOLO_SIZE = 8;
 function routeFromUrl(): Route {
   if (/^\/admin\/?$/.test(location.pathname)) return { name: 'admin' };
   if (/^\/propune\/?$/.test(location.pathname)) return { name: 'propose' };
+  if (/^\/cont\/?$/.test(location.pathname)) return { name: 'auth' };
+  if (/^\/clasament\/?$/.test(location.pathname)) return { name: 'leaderboard' };
+  const profile = /^\/u\/([a-z0-9_.]{3,16})\/?$/.exec(location.pathname);
+  if (profile) return { name: 'profile', username: profile[1] };
   const match = /^\/d\/([A-Za-z0-9_-]{4,20})\/?$/.exec(location.pathname);
   return match ? { name: 'duel', entry: { kind: 'guest', room: match[1] } } : { name: 'home' };
 }
@@ -33,6 +44,19 @@ export function App() {
   const [route, setRoute] = useState<Route>(routeFromUrl);
   const [busy, setBusy] = useState(false);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [me, setMe] = useState<User | null>(null);
+
+  useEffect(() => {
+    fetchMe()
+      .then(setMe)
+      .catch(() => undefined); // fără răspuns, jocul merge ca pentru un vizitator
+  }, []);
+
+  /** Schimbă ecranul și adresa din bară, ca linkul să poată fi trimis sau redeschis. */
+  const go = (next: Route, path: string) => {
+    if (location.pathname !== path) history.pushState(null, '', path);
+    setRoute(next);
+  };
 
   // Categoriile se pot schimba oricând din admin: le recitim de fiecare dată când se ajunge acasă.
   const atHome = route.name === 'home';
@@ -89,6 +113,23 @@ export function App() {
     case 'propose':
       return <Propose categories={categories} onHome={home} />;
 
+    case 'auth':
+      return (
+        <AuthScreen
+          onHome={home}
+          onDone={(user) => {
+            setMe(user);
+            go({ name: 'profile', username: user.username }, `/u/${user.username}`);
+          }}
+        />
+      );
+
+    case 'profile':
+      return <ProfileScreen key={route.username} username={route.username} me={me} onMeChange={setMe} onHome={home} />;
+
+    case 'leaderboard':
+      return <LeaderboardScreen onHome={home} onProfile={(username) => go({ name: 'profile', username }, `/u/${username}`)} />;
+
     case 'admin':
       return <Admin onHome={home} />;
 
@@ -98,10 +139,11 @@ export function App() {
           puzzles={PUZZLES}
           busy={busy}
           categories={categories}
-          onPropose={() => {
-            history.pushState(null, '', '/propune');
-            setRoute({ name: 'propose' });
-          }}
+          onPropose={() => go({ name: 'propose' }, '/propune')}
+          me={me}
+          onAccount={() => (me ? go({ name: 'profile', username: me.username }, `/u/${me.username}`) : go({ name: 'auth' }, '/cont'))}
+          onLeaderboard={() => go({ name: 'leaderboard' }, '/clasament')}
+          onJoinCode={(code) => go({ name: 'duel', entry: { kind: 'guest', room: code } }, `/d/${code}`)}
           onSolo={(i) => setRoute({ name: 'solo', puzzle: PUZZLES[i], fixed: i })}
           onGenerated={(category) => void playGenerated(category)}
           onDuel={() => setRoute({ name: 'setup' })}

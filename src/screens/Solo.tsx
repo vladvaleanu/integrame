@@ -6,6 +6,7 @@ import { ClueCard } from '../components/ClueCard';
 import { Keyboard } from '../components/Keyboard';
 import { formatTime } from '../game/format';
 import { ConfirmSheet } from '../components/Sheets';
+import { recordSolo } from '../game/account';
 
 interface Props {
   puzzle: Puzzle;
@@ -34,6 +35,9 @@ export function Solo({ puzzle, onHome, onNext, nextLabel = 'Următoarea integram
 
   const startedAt = useRef(Date.now());
   const [hints, setHints] = useState(HINTS);
+  // Câte indicii au rămas, citit la final când se salvează rezultatul.
+  const hintsRef = useRef(HINTS);
+  hintsRef.current = hints;
   const [wrong, setWrong] = useState<ReadonlySet<number>>(new Set());
   const [toast, setToast] = useState('');
   const [leaving, setLeaving] = useState(false);
@@ -41,8 +45,11 @@ export function Solo({ puzzle, onHome, onNext, nextLabel = 'Următoarea integram
   const askLeave = () => (finishedIn === null && cw.entries.some(Boolean) ? setLeaving(true) : onHome());
 
   useEffect(() => {
-    if (done && finishedIn === null) setFinishedIn(Date.now() - startedAt.current);
-  }, [done, finishedIn]);
+    if (!done || finishedIn !== null) return;
+    const ms = Date.now() - startedAt.current;
+    setFinishedIn(ms);
+    recordSolo(puzzle.title, ms, HINTS - hintsRef.current);
+  }, [done, finishedIn, puzzle.title]);
 
   // După ce un cuvânt e rezolvat, sari la următorul nerezolvat.
   const { sel, stepWord } = cw;

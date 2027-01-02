@@ -95,13 +95,15 @@ function proposalLimiter() {
 }
 
 /** Întoarce un handler care răspunde true dacă a tratat cererea. */
-export function createApi(store, bank, adminPassword) {
+export function createApi(store, bank, adminPassword, userOf) {
   const allowProposal = proposalLimiter();
 
   async function propose(req, res) {
     const body = await readJson(req);
     if (!body || typeof body !== 'object' || !Array.isArray(body.words)) return send(res, 400, { error: 'invalid' });
-    const author = text(body.author, 16) || 'anonim';
+    // Cu cont, propunerea e semnată cu numele contului, nu cu ce scrie în formular.
+    const user = await userOf(req);
+    const author = user ? user.displayName : text(body.author, 16) || 'anonim';
     const words = body.words.slice(0, MAX_WORDS_PER_PROPOSAL).map(parseWord);
     const bad = words.findIndex((w) => w === null);
     if (words.length === 0 || bad !== -1) return send(res, 400, { error: 'invalid_word', index: bad });
@@ -126,7 +128,7 @@ export function createApi(store, bank, adminPassword) {
     let added = 0;
     for (const w of words) {
       if (existing.has(`${w.answer}|${w.clue.toLowerCase()}`)) continue;
-      await store.addWord({ ...w, active: true, categoryId, status: 'proposed', proposedBy: author });
+      await store.addWord({ ...w, active: true, categoryId, status: 'proposed', proposedBy: author, proposerId: user?.id ?? null });
       added++;
     }
     return send(res, 201, { ok: true, added });

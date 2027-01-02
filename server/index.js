@@ -1,13 +1,10 @@
 // Serverul de producție: servește jocul construit din dist/.
-// Pe același proces și același port rulează API-ul (generator, admin) și duelurile live (WebSocket, /ws).
+// Pe același proces și același port rulează API-ul și duelurile live (WebSocket, /ws); vezi server/app.js.
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createApi } from './api.js';
-import { createStore, createWordBank } from './store.js';
-import { generatePuzzle } from './generate.js';
-import { attachLive } from './live.js';
+import { createApp } from './app.js';
 
 const DIST = resolve(fileURLToPath(new URL('../dist', import.meta.url)));
 const PORT = Number(process.env.PORT) || 3000;
@@ -37,24 +34,11 @@ async function fileFor(urlPath) {
   }
 }
 
-const store = await createStore(process.env.DATABASE_URL);
-const bank = await createWordBank(store);
-const api = createApi(store, bank, process.env.ADMIN_PASSWORD);
-
-/** Câte o grilă pentru fiecare jucător al unui duel, fără cuvinte comune între ele. */
-function duelPuzzles(size, count, categoryId) {
-  const used = new Set();
-  const title = bank.category(categoryId)?.name;
-  return Array.from({ length: count }, () => {
-    const puzzle = generatePuzzle(bank.words(categoryId), size, used, title);
-    for (const w of puzzle.words) used.add(w.answer);
-    return puzzle;
-  });
-}
+const app = await createApp({ databaseUrl: process.env.DATABASE_URL, adminPassword: process.env.ADMIN_PASSWORD });
 
 const server = createServer(async (req, res) => {
   try {
-    if (await api(req, res)) return;
+    if (await app.handle(req, res)) return;
 
     const { pathname } = new URL(req.url ?? '/', 'http://localhost');
 
@@ -84,8 +68,8 @@ const server = createServer(async (req, res) => {
   }
 });
 
-attachLive(server, duelPuzzles, bank.category);
+app.attach(server);
 
 server.listen(PORT, '0.0.0.0', () => {
-  console.log(`Integrame ascultă pe portul ${PORT} (date: ${store.kind})`);
+  console.log(`Integrame ascultă pe portul ${PORT} (date: ${app.kind})`);
 });
