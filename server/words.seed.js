@@ -1,6 +1,8 @@
 // Biblioteca de pornire, împărțită pe categorii.
-// Se încarcă în baza de date o singură dată, când e goală. După aceea biblioteca
-// și categoriile se administrează din pagina /admin, nu de aici.
+// Fiecare categorie de aici e un „pachet” care se încarcă în baza de date o singură dată.
+// După aceea totul se administrează din pagina /admin: dacă redenumești sau ștergi acolo o
+// categorie, ea nu se mai întoarce la repornire. Ca să livrezi conținut nou odată cu codul,
+// adaugi aici o categorie cu un slug nou.
 //
 // Fiecare categorie: { slug, name, description, words: [[cuvânt cu diacritice, definiție], …] }
 export const SEED_CATEGORIES = [
@@ -249,6 +251,53 @@ export const SEED_CATEGORIES = [
       ['SALĂ', 'Abonament plătit, drum făcut rar'],
       ['YOGA', 'Sport pe saltea, cu respirație'],
       ['SCHI', 'Sport de iarnă, pe două scânduri'],
+    ],
+  },
+  {
+    slug: 'league-of-legends',
+    name: 'League of Legends',
+    description: 'Campioni, junglă și scuze de după meci',
+    words: [
+      ['YASUO', 'Îl alege mereu colegul care pierde linia'],
+      ['TEEMO', 'Mic, drăguț și urât de toată lumea'],
+      ['GAREN', 'Se învârte cu sabia și strigă „Demacia”'],
+      ['AHRI', 'Vulpea cu nouă cozi'],
+      ['JINX', 'Păr albastru, arme mari, zero răbdare'],
+      ['LUX', 'Trage un laser de lumină peste jumătate de hartă'],
+      ['ZED', 'Maestrul umbrelor'],
+      ['ASHE', 'Arcașa de gheață'],
+      ['THRESH', 'Te trage cu lanțul fix când nu vrei'],
+      ['EZREAL', 'Exploratorul blond care nimerește rar'],
+      ['DARIUS', 'Generalul cu topor din Noxus'],
+      ['AMUMU', 'Mumia tristă care plânge în junglă'],
+      ['BARON', 'Monstrul mare după care se bat echipele'],
+      ['DRAGON', 'Îl iei de patru ori și primești suflet'],
+      ['NEXUS', 'Dacă pică al tău, ai pierdut'],
+      ['TURN', 'Te lovește dacă intri fără minioni'],
+      ['MINION', 'Soldățel care moare pentru aurul tău'],
+      ['JUNGLĂ', 'Acolo stă cel pe care dai vina'],
+      ['GANK', 'Vizită neanunțată pe linia ta'],
+      ['FLASH', 'Vraja ținută de toți pe D sau pe F'],
+      ['IGNITE', 'Vraja care îi dă foc adversarului'],
+      ['SMITE', 'Cu el se fură baronul'],
+      ['WARD', 'Îl pui ca să vezi, dar nu-l pune nimeni'],
+      ['ULTI', 'Abilitatea de pe R, pe scurt'],
+      ['PENTA', 'Cinci ucideri la rând'],
+      ['ACE', 'Toată echipa adversă e moartă'],
+      ['CARRY', 'Cel care duce meciul în spate'],
+      ['SUPORT', 'Pune warduri și primește vina'],
+      ['MID', 'Linia din mijloc'],
+      ['BOT', 'Linia de jos, cu doi jucători'],
+      ['ADC', 'Trage de la distanță și moare primul'],
+      ['TANC', 'Stă în față și încasează'],
+      ['MANA', 'Se termină fix înainte de ulti'],
+      ['RANKED', 'Meciuri pe care le iei prea în serios'],
+      ['ELO', 'Cifra care îți strică ziua'],
+      ['PING', 'Când e mare, dai vina pe el'],
+      ['LAG', 'Scuza universală după o greșeală'],
+      ['RIFT', 'Harta pe care se joacă totul'],
+      ['PORO', 'Ghem pufos de pe harta cu zăpadă'],
+      ['SKIN', 'Haină scumpă pentru campionul tău'],
     ],
   },
 ];

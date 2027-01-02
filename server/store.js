@@ -122,24 +122,27 @@ async function postgresStore(url) {
     CREATE INDEX IF NOT EXISTS words_category_idx ON words (category_id);
   `);
 
-  // Prima pornire cu categorii: le creăm pe cele de bază. Dacă biblioteca e goală o umplem;
-  // dacă există deja (dinainte de categorii), doar îi așezăm cuvintele în categoriile lor.
-  const catCount = (await pool.query('SELECT count(*)::int AS n FROM categories')).rows[0].n;
-  if (catCount === 0) {
-    const empty = (await pool.query('SELECT count(*)::int AS n FROM words')).rows[0].n === 0;
-    for (const c of SEED_CATEGORIES) {
-      const { rows } = await pool.query('INSERT INTO categories (slug, name, description) VALUES ($1, $2, $3) RETURNING id', [c.slug, c.name, c.description]);
-      const id = rows[0].id;
+  // Pachetele de pornire (server/words.seed.js) se aplică o singură dată fiecare; seed_log ține minte
+  // care au fost aplicate, ca o categorie ștearsă sau redenumită din admin să nu reapară la repornire.
+  await pool.query('CREATE TABLE IF NOT EXISTS seed_log (slug text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())');
+  const applied = new Set((await pool.query('SELECT slug FROM seed_log')).rows.map((r) => r.slug));
+  for (const c of SEED_CATEGORIES) {
+    if (applied.has(c.slug)) continue;
+    const existing = (await pool.query('SELECT id FROM categories WHERE slug = $1', [c.slug])).rows[0];
+    if (!existing) {
+      const id = (await pool.query('INSERT INTO categories (slug, name, description) VALUES ($1, $2, $3) RETURNING id', [c.slug, c.name, c.description])).rows[0].id;
       const answers = c.words.map(([display]) => toAnswer(display));
-      if (empty) {
+      // Cuvintele dinaintea categoriilor (fără categorie) își găsesc locul; restul se adaugă.
+      const moved = (await pool.query('UPDATE words SET category_id = $1 WHERE category_id IS NULL AND answer = ANY($2::text[]) RETURNING answer', [id, answers])).rows.map((r) => r.answer);
+      const fresh = c.words.filter(([display]) => !moved.includes(toAnswer(display)));
+      if (fresh.length) {
         await pool.query(
           'INSERT INTO words (answer, display, clue, category_id) SELECT a, d, c, $4 FROM unnest($1::text[], $2::text[], $3::text[]) AS t(a, d, c)',
-          [answers, c.words.map(([display]) => display), c.words.map(([, clue]) => clue), id],
+          [fresh.map(([display]) => toAnswer(display)), fresh.map(([display]) => display), fresh.map(([, clue]) => clue), id],
         );
-      } else {
-        await pool.query('UPDATE words SET category_id = $1 WHERE category_id IS NULL AND answer = ANY($2::text[])', [id, answers]);
       }
     }
+    await pool.query('INSERT INTO seed_log (slug) VALUES ($1) ON CONFLICT DO NOTHING', [c.slug]);
   }
 
   const CAT = 'id, slug, name, description, status, proposed_by AS "proposedBy"';
