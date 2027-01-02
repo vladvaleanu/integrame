@@ -158,6 +158,8 @@ function finish(room, reason) {
 
   // Meciul intră în istoricul jucătorilor cu cont. Locul: după scor, cu cei ieșiți la coadă.
   const order = room.players.map((_, i) => i).sort((a, b) => Number(room.players[a].out) - Number(room.players[b].out) || s[b] - s[a]);
+  // Un meci fără niciun jucător cu cont nu are al cui istoric să fie: nu se salvează.
+  if (!room.players.some((p) => p.userId !== null)) return;
   onMatchOver?.({
     category: room.settings.categoryName,
     size: room.settings.size,

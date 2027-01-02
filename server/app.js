@@ -4,7 +4,7 @@
 import { createAccounts } from './accounts.js';
 import { createApi } from './api.js';
 import { createAuth } from './auth.js';
-import { generatePuzzle, targetWords } from './generate.js';
+import { generatePuzzle } from './generate.js';
 import { attachLive, isOnline } from './live.js';
 import { createStore, createWordBank } from './store.js';
 
@@ -25,10 +25,9 @@ export async function createApp({ databaseUrl, adminPassword }) {
     const title = bank.category(categoryId)?.name;
     const pool = bank.words(categoryId);
     return Array.from({ length: count }, () => {
-      let puzzle = generatePuzzle(pool, size, used, title);
-      // O categorie mică nu ajunge pentru grile complet diferite: atunci preferăm să repetăm
-      // cuvinte între grilele jucătorilor decât să ieșim din categorie sau să dăm o grilă aproape goală.
-      if (used.size > 0 && puzzle.words.length < targetWords(size) * 0.6) puzzle = generatePuzzle(pool, size, new Set(), title);
+      // Fiecare grilă ocolește cuvintele de pe grilele dinainte. Le refolosește doar când categoria
+      // e prea mică pentru altceva: preferăm asta decât să ieșim din categorie sau să dăm o grilă goală.
+      const puzzle = generatePuzzle(pool, size, new Set(), title, used);
       for (const w of puzzle.words) used.add(w.answer);
       return puzzle;
     });

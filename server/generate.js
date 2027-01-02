@@ -75,7 +75,8 @@ function attempt(pool, N, target) {
   };
 
   // Primul cuvânt: unul lung, orizontal, undeva în grilă.
-  const first = pool.find((w) => w.answer.length >= Math.min(5, N - 2)) ?? pool[0];
+  const long = (w) => w.answer.length >= Math.min(5, N - 2);
+  const first = pool.find((w) => !w.avoid && long(w)) ?? pool.find(long) ?? pool[0];
   if (!first) return placed;
   place(first, 'across', 1 + Math.floor(Math.random() * (N - 1)), 1 + Math.floor(Math.random() * (N - first.answer.length)));
 
@@ -111,8 +112,11 @@ function attempt(pool, N, target) {
       }
     }
     if (options.length === 0) break;
-    options.sort((a, b) => b.score - a.score);
-    const pick = options[Math.floor(Math.random() * Math.min(3, options.length))];
+    // Un cuvânt de ocolit intră doar când nu se mai potrivește niciunul dintre celelalte.
+    const clean = options.filter((o) => !o.w.avoid);
+    const usable = clean.length ? clean : options;
+    usable.sort((a, b) => b.score - a.score);
+    const pick = usable[Math.floor(Math.random() * Math.min(3, usable.length))];
     place(pick.w, pick.dir, pick.r, pick.c);
   }
   return placed;
@@ -124,10 +128,12 @@ function attempt(pool, N, target) {
  *                mai multe definiții. Pentru o categorie se dau doar cuvintele ei: grila nu se completează
  *                niciodată din altă parte, chiar dacă iese cu mai puține cuvinte.
  * @param size    latura grilei, cu tot cu ramă (7, 8 sau 10)
- * @param exclude răspunsuri de evitat (de exemplu cele din grilele celorlalți jucători)
+ * @param exclude răspunsuri interzise complet
  * @param title   numele afișat al grilei (de obicei numele categoriei)
+ * @param avoid   răspunsuri de ocolit pe cât se poate (cele de pe grilele celorlalți jucători): apar doar
+ *                dacă altfel grila ar rămâne mai goală, cum se întâmplă la categoriile mici
  */
-export function generatePuzzle(words, size, exclude = new Set(), title = 'Generată') {
+export function generatePuzzle(words, size, exclude = new Set(), title = 'Generată', avoid = new Set()) {
   const N = SIZES.includes(size) ? size : 8;
   const target = TARGET_WORDS[N];
 
@@ -136,13 +142,27 @@ export function generatePuzzle(words, size, exclude = new Set(), title = 'Genera
   for (const w of shuffle(words)) {
     if (w.answer.length >= 3 && w.answer.length <= N - 1 && !exclude.has(w.answer) && !byAnswer.has(w.answer)) byAnswer.set(w.answer, w);
   }
-  const candidates = [...byAnswer.values()];
+  const candidates = [...byAnswer.values()].map((w) => ({ ...w, avoid: avoid.has(w.answer) }));
 
-  let best = [];
-  for (let i = 0; i < 60 && best.length < target; i++) {
-    const placed = attempt(shuffle(candidates), N, target);
-    if (placed.length > best.length) best = placed;
-  }
+  // Cea mai bună încercare: cât mai multe cuvinte, dar un cuvânt de ocolit „costă” cât un cuvânt și
+  // jumătate. Așa o grilă plină cu o repetare bate una pe jumătate goală, dar nu una aproape la fel de plină.
+  const search = (cost) => {
+    let found = [];
+    let foundQuality = -Infinity;
+    for (let i = 0; i < 80 && foundQuality < target; i++) {
+      const placed = attempt(shuffle(candidates), N, target);
+      const q = placed.length - cost * placed.filter((w) => avoid.has(w.answer)).length;
+      if (q > foundQuality) {
+        found = placed;
+        foundQuality = q;
+      }
+    }
+    return found;
+  };
+  let best = search(1.5);
+  // Categorie prea mică pentru încă o grilă diferită: decât o grilă pe jumătate goală, mai bine
+  // una plină în care o parte din cuvinte se repetă de pe grilele celorlalți.
+  if (avoid.size > 0 && best.length < target * 0.6) best = search(0.25);
 
   return {
     id: `gen-${Math.random().toString(36).slice(2, 9)}`,
