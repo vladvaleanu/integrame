@@ -254,11 +254,8 @@ export async function createWordBank(store) {
     /** Categoriile pe care le pot alege jucătorii. */
     categories: () => playable,
     category: (id) => playable.find((c) => c.id === id) ?? null,
-    /**
-     * Cuvintele pentru generator. Cu o categorie, cele din ea sunt marcate `pref`:
-     * generatorul le folosește întâi și completează din restul bibliotecii doar dacă rămâne fără.
-     */
-    words: (categoryId = null) => (categoryId === null ? words : words.map((w) => ({ ...w, pref: w.categoryId === categoryId }))),
+    /** Cuvintele pentru generator. Cu o categorie, doar cele din ea: grilele pe categorie nu se amestecă. */
+    words: (categoryId = null) => (categoryId === null ? words : words.filter((w) => w.categoryId === categoryId)),
     refresh,
   };
 }

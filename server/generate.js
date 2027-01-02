@@ -15,6 +15,8 @@ export function toAnswer(display) {
 
 const TARGET_WORDS = { 7: 7, 8: 9, 10: 14 };
 export const SIZES = [7, 8, 10];
+/** Câte cuvinte țintește o grilă de mărimea dată. */
+export const targetWords = (size) => TARGET_WORDS[size] ?? TARGET_WORDS[8];
 
 function shuffle(list) {
   const a = list.slice();
@@ -30,7 +32,6 @@ function attempt(pool, N, target) {
   const grid = new Array(N * N).fill(null); // { ch, across, down }
   const defs = new Set();
   const placed = [];
-  let preferred = 0;
   const used = new Set();
   const isLetter = (r, c) => r >= 0 && c >= 0 && r < N && c < N && grid[r * N + c] !== null;
 
@@ -71,13 +72,11 @@ function attempt(pool, N, target) {
     defs.add((r - dr) * N + (c - dc));
     used.add(word.answer);
     placed.push({ answer: word.answer, display: word.display, clue: word.clue, dir, row: r, col: c });
-    if (word.pref) preferred++;
   };
 
   // Primul cuvânt: unul lung, orizontal, undeva în grilă.
-  const long = (w) => w.answer.length >= Math.min(5, N - 2);
-  const first = pool.find((w) => w.pref && long(w)) ?? pool.find(long) ?? pool[0];
-  if (!first) return { placed, preferred };
+  const first = pool.find((w) => w.answer.length >= Math.min(5, N - 2)) ?? pool[0];
+  if (!first) return placed;
   place(first, 'across', 1 + Math.floor(Math.random() * (N - 1)), 1 + Math.floor(Math.random() * (N - first.answer.length)));
 
   // Unde apare fiecare literă, în fiecare cuvânt.
@@ -106,8 +105,7 @@ function attempt(pool, N, target) {
           const sc = c - dc * k;
           const cross = crossings(w.answer, dir, sr, sc);
           if (cross >= 1 && cross < w.answer.length) {
-            // Cuvintele din categoria cerută trec mereu înaintea celor de completare.
-            options.push({ w, dir, r: sr, c: sc, score: (w.pref ? 100 : 0) + cross * 3 + w.answer.length * 0.5 + Math.random() * 2 });
+            options.push({ w, dir, r: sr, c: sc, score: cross * 3 + w.answer.length * 0.5 + Math.random() * 2 });
           }
         }
       }
@@ -117,14 +115,14 @@ function attempt(pool, N, target) {
     const pick = options[Math.floor(Math.random() * Math.min(3, options.length))];
     place(pick.w, pick.dir, pick.r, pick.c);
   }
-  return { placed, preferred };
+  return placed;
 }
 
 /**
  * Generează o integramă.
- * @param words   biblioteca: [{ answer, display, clue, pref? }]; același cuvânt poate apărea cu mai multe
- *                definiții. Cele marcate `pref` (categoria aleasă) intră primele în grilă, iar restul
- *                doar completează când categoria nu mai are ce potrivi.
+ * @param words   cuvintele din care se alege: [{ answer, display, clue }]. Același cuvânt poate apărea cu
+ *                mai multe definiții. Pentru o categorie se dau doar cuvintele ei: grila nu se completează
+ *                niciodată din altă parte, chiar dacă iese cu mai puține cuvinte.
  * @param size    latura grilei, cu tot cu ramă (7, 8 sau 10)
  * @param exclude răspunsuri de evitat (de exemplu cele din grilele celorlalți jucători)
  * @param title   numele afișat al grilei (de obicei numele categoriei)
@@ -134,23 +132,16 @@ export function generatePuzzle(words, size, exclude = new Set(), title = 'Genera
   const target = TARGET_WORDS[N];
 
   // O singură definiție per cuvânt, aleasă la întâmplare dintre cele din bibliotecă.
-  // Dacă un cuvânt există și în categorie, și în afara ei, rămâne varianta din categorie.
   const byAnswer = new Map();
-  for (const w of shuffle(words).sort((a, b) => (b.pref ? 1 : 0) - (a.pref ? 1 : 0))) {
+  for (const w of shuffle(words)) {
     if (w.answer.length >= 3 && w.answer.length <= N - 1 && !exclude.has(w.answer) && !byAnswer.has(w.answer)) byAnswer.set(w.answer, w);
   }
   const candidates = [...byAnswer.values()];
 
-  // Cea mai bună încercare: cât mai multe cuvinte, iar la egalitate cât mai multe din categorie.
-  const wanted = candidates.some((w) => w.pref) ? target : 0;
   let best = [];
-  let bestPreferred = -1;
-  for (let i = 0; i < 40 && (best.length < target || bestPreferred < wanted); i++) {
-    const { placed, preferred } = attempt(shuffle(candidates), N, target);
-    if (placed.length > best.length || (placed.length === best.length && preferred > bestPreferred)) {
-      best = placed;
-      bestPreferred = preferred;
-    }
+  for (let i = 0; i < 60 && best.length < target; i++) {
+    const placed = attempt(shuffle(candidates), N, target);
+    if (placed.length > best.length) best = placed;
   }
 
   return {

@@ -382,8 +382,8 @@ function CategoriesTab({ password, library, run, busy }: TabProps) {
         )}
       </form>
       <p className="admin-hint">
-        O categorie nouă e goală: adaugă-i cuvinte din fila „Cuvinte”. Apare la jucători când are {minCategoryWords} cuvinte active. Dacă o grilă nu se poate umple doar din categorie,
-        generatorul completează din restul bibliotecii.
+        O categorie nouă e goală: adaugă-i cuvinte din fila „Cuvinte”. Apare la jucători când are {minCategoryWords} cuvinte active. O grilă pe categorie conține doar cuvinte din ea:
+        cu cât are mai multe cuvinte (și mai multe scurte, de 3–5 litere), cu atât grilele ies mai pline și mai variate.
       </p>
 
       <div className="admin-table-wrap">
