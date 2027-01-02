@@ -5,7 +5,7 @@ import { BoardView } from '../components/BoardView';
 import { ClueCard } from '../components/ClueCard';
 import { Keyboard } from '../components/Keyboard';
 import { formatTime } from '../game/format';
-import { ConfirmSheet } from '../components/Sheets';
+import { ConfirmSheet, Confetti } from '../components/Sheets';
 import { recordSolo } from '../game/account';
 
 interface Props {
@@ -177,6 +177,7 @@ export function Solo({ puzzle, onHome, onNext, nextLabel = 'Următoarea integram
 
       {finishedIn !== null && (
         <div className="overlay" role="dialog" aria-modal="true" aria-labelledby="solo-done">
+          <Confetti />
           <div className="sheet">
             <h2 id="solo-done">Rezolvată!</h2>
             <div className="sheet-stats">

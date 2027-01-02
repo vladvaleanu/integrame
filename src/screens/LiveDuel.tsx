@@ -10,7 +10,7 @@ import { ClueCard } from '../components/ClueCard';
 import { Keyboard } from '../components/Keyboard';
 import { formatTime } from '../game/format';
 import { NameField, ShareLink } from './Invite';
-import { ConfirmSheet, RulesSheet, Sheet } from '../components/Sheets';
+import { ConfirmSheet, Confetti, Loader, RulesSheet, Sheet } from '../components/Sheets';
 import { type Friend, fetchFriends, session } from '../game/account';
 
 /** Costurile sunt verificate de server; aici sunt doar pentru afișare. */
@@ -168,7 +168,7 @@ export function LiveDuel({ entry, onHome }: Props) {
     );
   }
 
-  if (!snap || you === null || !boards) return shell('Se conectează…', null);
+  if (!snap || you === null || !boards) return shell('', <Loader label="Se conectează…" />);
 
   if (snap.phase === 'lobby') {
     return shell(
@@ -624,6 +624,7 @@ function Match({ boards, snap, you, send, event, connected, onLeave, chat, chatN
 
       {snap.phase === 'over' && (
         <div className="overlay" role="dialog" aria-modal="true" aria-labelledby="live-over">
+          {snap.winner === you && <Confetti />}
           <div className="sheet">
             <h2 id="live-over">{outcome}</h2>
             {snap.reason === 'left' && <p className="sheet-note">{snap.winner === you ? 'Ceilalți au ieșit din meci.' : 'Ai ieșit din meci.'}</p>}

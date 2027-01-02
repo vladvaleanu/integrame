@@ -43,6 +43,33 @@ export function ConfirmSheet({ title, text, confirm, cancel, onConfirm, onCancel
   );
 }
 
+/** Trei căsuțe care sar pe rând: semnul că se încarcă ceva. */
+export function Loader({ label }: { label: string }) {
+  return (
+    <div className="loader" role="status">
+      <span className="loader-tiles" aria-hidden="true">
+        <i />
+        <i />
+        <i />
+      </span>
+      {label}
+    </div>
+  );
+}
+
+const CONFETTI = Array.from({ length: 28 }, (_, i) => i);
+
+/** Confetti la victorie. Pur decorativ; cu animațiile reduse nu apare deloc. */
+export function Confetti() {
+  return (
+    <div className="confetti" aria-hidden="true">
+      {CONFETTI.map((i) => (
+        <i key={i} style={{ left: `${(i * 37) % 100}%`, animationDelay: `${(i % 7) * 90}ms`, animationDuration: `${1400 + ((i * 53) % 900)}ms` }} />
+      ))}
+    </div>
+  );
+}
+
 /** Regulile duelului, pe scurt. Apar din ecranul de start și din meniul meciului. */
 export function RulesSheet({ onClose }: { onClose: () => void }) {
   return (

@@ -18,6 +18,7 @@ import {
   updateMe,
 } from '../game/account';
 import { formatTime } from '../game/format';
+import { Loader } from '../components/Sheets';
 
 const ERRORS: Record<string, string> = {
   bad_username: 'Numele de cont are 3–16 caractere: litere mici, cifre, punct sau liniuță jos.',
@@ -150,10 +151,14 @@ export function ProfileScreen({ username, me, onMeChange, onHome }: ProfileProps
   if (!data) {
     return (
       <main className="screen challenge">
-        <header className="challenge-head">
-          <h1>{error ? 'Ups' : 'Se încarcă…'}</h1>
-          {error && <p role="alert">{error}</p>}
-        </header>
+        {error ? (
+          <header className="challenge-head">
+            <h1>Ups</h1>
+            <p role="alert">{error}</p>
+          </header>
+        ) : (
+          <Loader label="Se încarcă profilul…" />
+        )}
         <button className="secondary-btn push-down" onClick={onHome}>
           Acasă
         </button>

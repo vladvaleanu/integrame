@@ -1,0 +1,11 @@
+{
+  "name": "Integrame",
+  "short_name": "Integrame",
+  "description": "Integrame moderne: solo, duel în doi sau în trei, pe categorii.",
+  "lang": "ro",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F1F4FB",
+  "theme_color": "#F1F4FB",
+  "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

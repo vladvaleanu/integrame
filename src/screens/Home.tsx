@@ -52,6 +52,22 @@ export function Home({ puzzles, categories, onSolo, onGenerated, onDuel, onPropo
         </div>
         <h1>Integrame</h1>
         <p>Fără arhaisme. Fără râuri din Siberia.</p>
+        {/* decor pentru ecrane late: două cuvinte încrucișate, ca într-o integramă */}
+        <div className="hero-art" aria-hidden="true">
+          {[
+            ['S', 4, 1, 'mint'],
+            ['O', 4, 2, 'mint'],
+            ['D', 1, 3, 'orange'],
+            ['U', 2, 3, 'orange'],
+            ['E', 3, 3, 'orange'],
+            ['L', 4, 3, 'yellow'],
+            ['O', 4, 4, 'mint'],
+          ].map(([ch, col, row, tone], i) => (
+            <span key={i} className={`hero-tile hero-${tone}`} style={{ gridColumn: col, gridRow: row, animationDelay: `${i * 70}ms` }}>
+              {ch}
+            </span>
+          ))}
+        </div>
       </header>
 
       <section className="home-section">

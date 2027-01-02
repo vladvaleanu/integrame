@@ -2608,3 +2608,643 @@ p {
   align-self: center;
   font-size: 14px;
 }
+
+/* ======================================================================
+   Finisaje și versiunea de calculator.
+   Tot ce e mai sus descrie jocul pe telefon; de aici în jos sunt detaliile
+   care îl fac plăcut (tranziții, stări la trecerea cu mouse-ul, încărcări)
+   și aranjările pentru ecrane late.
+   ====================================================================== */
+
+body {
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  scrollbar-width: thin;
+}
+
+::selection {
+  background: var(--yellow);
+  color: var(--navy);
+}
+
+/* fiecare ecran intră ușor, nu apare brusc */
+.screen {
+  animation: screen-in 240ms ease-out;
+}
+
+/* ---------- ecranul de start ---------- */
+
+.home-head h1 {
+  position: relative;
+  align-self: flex-start;
+  z-index: 0;
+}
+
+/* o dungă galbenă sub titlu, ca trasă cu markerul */
+.home-head h1::after {
+  content: '';
+  position: absolute;
+  left: -4px;
+  right: -8px;
+  bottom: 4px;
+  height: 14px;
+  border-radius: 6px;
+  background: var(--yellow);
+  transform: rotate(-1.2deg);
+  z-index: -1;
+}
+
+.home-logo span {
+  animation: tile-in 420ms backwards;
+}
+
+.home-logo span:nth-child(2) {
+  animation-delay: 80ms;
+}
+
+.home-logo span:nth-child(3) {
+  animation-delay: 160ms;
+}
+
+.hero-art {
+  display: none;
+}
+
+/* săgeata care spune „de aici mergi mai departe” */
+.big-btn {
+  position: relative;
+  padding-right: 46px;
+}
+
+.big-btn::after {
+  content: '';
+  position: absolute;
+  right: 20px;
+  top: 50%;
+  width: 9px;
+  height: 9px;
+  border-top: 3px solid currentColor;
+  border-right: 3px solid currentColor;
+  transform: translateY(-50%) rotate(45deg);
+  opacity: 0.5;
+}
+
+.home-row .big-btn {
+  padding-right: 18px;
+}
+
+.home-row .big-btn::after {
+  display: none;
+}
+
+.home-section h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.home-section h2::after {
+  content: '';
+  flex: 1;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--grid-line);
+}
+
+/* ---------- încărcare și sărbătoare ---------- */
+
+.loader {
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  font: 700 17px/1.2 var(--display);
+  color: var(--muted);
+}
+
+.loader-tiles {
+  display: flex;
+  gap: 6px;
+}
+
+.loader-tiles i {
+  width: 22px;
+  height: 22px;
+  border: 2.5px solid var(--edge);
+  border-radius: 7px;
+  background: var(--yellow);
+  animation: loader-hop 900ms infinite;
+}
+
+.loader-tiles i:nth-child(2) {
+  background: var(--orange);
+  animation-delay: 120ms;
+}
+
+.loader-tiles i:nth-child(3) {
+  background: var(--mint);
+  animation-delay: 240ms;
+}
+
+.confetti {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.confetti i {
+  position: absolute;
+  top: -16px;
+  width: 10px;
+  height: 14px;
+  border-radius: 3px;
+  background: var(--yellow);
+  animation: confetti-fall 1800ms linear forwards;
+}
+
+.confetti i:nth-child(3n) {
+  background: var(--orange);
+}
+
+.confetti i:nth-child(3n + 1) {
+  background: var(--mint);
+}
+
+.confetti i:nth-child(4n) {
+  background: #7d97ff;
+  width: 8px;
+  height: 8px;
+}
+
+/* ---------- la trecerea cu mouse-ul ---------- */
+
+@media (hover: hover) {
+  .big-btn:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 7px 0 var(--edge);
+  }
+
+  .big-btn:disabled:hover {
+    transform: none;
+    box-shadow: 0 5px 0 var(--edge);
+  }
+
+  .primary-btn:not(:disabled):hover {
+    filter: brightness(1.06);
+    transform: translateY(-1px);
+  }
+
+  .secondary-btn:not(:disabled):hover,
+  .chip:hover,
+  .choice:hover,
+  .tool-btn:hover,
+  .icon-btn:hover,
+  .account-chip:hover {
+    background: #fff8d6;
+  }
+
+  .dark .secondary-btn:not(:disabled):hover {
+    background: #ffffff;
+  }
+
+  .chip[aria-pressed='true']:hover {
+    background: var(--navy);
+  }
+
+  .choice[aria-pressed='true']:hover {
+    background: var(--yellow);
+  }
+
+  .key:hover {
+    filter: brightness(1.12);
+  }
+
+  .cell.letter:hover:not([class*='t-']):not(.is-cursor) {
+    background: var(--active);
+  }
+
+  .attack:not(:disabled):hover,
+  .side-card:hover,
+  .mini-cap:hover,
+  .vs-menu:hover {
+    background: #2a2f57;
+  }
+
+  .text-btn:hover,
+  .admin-link:not(:disabled):hover {
+    color: var(--orange);
+  }
+}
+
+.big-btn,
+.primary-btn,
+.secondary-btn,
+.chip,
+.choice,
+.key,
+.attack {
+  transition: transform 90ms, box-shadow 90ms, background-color 120ms, filter 120ms;
+}
+
+/* ---------- ecrane late: fundal și ferestre ---------- */
+
+@media (min-width: 700px) {
+  /* pe calculator, pagina întreagă e „hârtia”, nu doar o coloană de telefon */
+  body {
+    background-color: #e6eaf5;
+    background-image: linear-gradient(#d5dcee 1px, transparent 1px), linear-gradient(90deg, #d5dcee 1px, transparent 1px);
+    background-size: 26px 26px;
+  }
+
+  body:has(.dark) {
+    background: #0d0e1f;
+  }
+
+  /* ecranele de meniu devin o fișă așezată pe masă */
+  .screen.challenge {
+    max-width: 580px;
+    min-height: 0;
+    margin: 40px auto;
+    padding: 36px 36px 32px;
+    border: 2.5px solid var(--navy);
+    border-radius: 28px;
+    box-shadow: 0 8px 0 var(--navy);
+    overflow: visible;
+  }
+
+  .screen.challenge .push-down {
+    margin-top: 12px;
+  }
+
+  /* ferestrele nu mai urcă din jos: stau în mijloc */
+  .overlay {
+    position: fixed;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+  }
+
+  .sheet {
+    max-width: 480px;
+    border: 3px solid var(--navy);
+    border-radius: 26px;
+    box-shadow: 0 8px 0 var(--navy);
+    padding: 28px;
+  }
+
+  .toast {
+    position: fixed;
+    top: 24px;
+  }
+}
+
+/* ---------- ecrane late: start ---------- */
+
+@media (min-width: 960px) {
+  .home {
+    max-width: 1120px;
+    min-height: 100dvh;
+    padding: 64px 40px 40px;
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    column-gap: 72px;
+    row-gap: 30px;
+    align-content: start;
+    background: none;
+    overflow: visible;
+  }
+
+  .home-head {
+    grid-column: 1;
+    grid-row: 1 / span 3;
+    position: sticky;
+    top: 64px;
+    align-self: start;
+    gap: 14px;
+  }
+
+  .home h1 {
+    font-size: 84px;
+  }
+
+  .home-head h1::after {
+    height: 22px;
+    bottom: 8px;
+  }
+
+  .home-head p {
+    font-size: 21px;
+  }
+
+  .home-logo span {
+    width: 58px;
+    height: 58px;
+    font-size: 30px;
+    border-radius: 15px;
+  }
+
+  .home-section {
+    grid-column: 2;
+  }
+
+  .home-note {
+    grid-column: 1 / -1;
+    margin-top: 8px;
+  }
+
+  .account-chip {
+    top: 28px;
+    right: 40px;
+  }
+
+  .chips {
+    flex-wrap: wrap;
+    margin: 0;
+    padding: 2px 0 6px;
+    overflow: visible;
+  }
+
+  .big-btn-title {
+    font-size: 24px;
+  }
+
+  /* decorul: SOLO și DUEL încrucișate */
+  .hero-art {
+    display: grid;
+    grid-template-columns: repeat(4, 72px);
+    grid-auto-rows: 72px;
+    gap: 8px;
+    margin-top: 36px;
+    transform: rotate(-4deg);
+    transform-origin: left top;
+  }
+
+  .hero-tile {
+    display: grid;
+    place-items: center;
+    border: 3px solid var(--navy);
+    border-radius: 16px;
+    box-shadow: 0 6px 0 var(--navy);
+    font: 800 38px/1 var(--display);
+    animation: tile-in 480ms backwards;
+  }
+
+  .hero-orange {
+    background: var(--orange);
+  }
+
+  .hero-mint {
+    background: #8cf2b8;
+  }
+
+  .hero-yellow {
+    background: var(--yellow);
+  }
+}
+
+/* ---------- ecrane late: Solo ---------- */
+
+@media (min-width: 960px) {
+  .solo {
+    max-width: 1060px;
+    padding: 32px 40px;
+    display: grid;
+    grid-template-columns: auto minmax(320px, 400px);
+    grid-template-rows: auto 1fr auto auto auto 1fr;
+    column-gap: 56px;
+    row-gap: 16px;
+    background: none;
+    overflow: visible;
+  }
+
+  .solo .top-bar {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+
+  .solo .board {
+    --cell: min(calc((100dvh - 190px - (var(--rows) - 1) * 2px) / var(--rows)), 68px);
+    grid-column: 1;
+    grid-row: 2 / -1;
+    align-self: center;
+    justify-self: end;
+  }
+
+  .solo .tools-row {
+    grid-column: 2;
+    grid-row: 3;
+  }
+
+  .solo .clue-card {
+    grid-column: 2;
+    grid-row: 4;
+    min-height: 96px;
+  }
+
+  .solo .clue-text {
+    font-size: 22px;
+  }
+
+  .solo .keyboard {
+    grid-column: 2;
+    grid-row: 5;
+    margin-top: 0;
+  }
+
+  .def-num {
+    font-size: 13px;
+    top: 5px;
+    left: 7px;
+  }
+
+  .secret-mark {
+    width: 19px;
+    height: 19px;
+    border-radius: 10px;
+    font-size: 12px;
+    line-height: 19px;
+  }
+}
+
+/* ---------- ecrane late: duel ----------
+   Grila pe care lucrezi stă mare în stânga. În dreapta: scorul și ceasul, celelalte
+   grile cu jucătorii lor, definiția, puterile și tastatura. */
+
+@media (min-width: 1000px) {
+  .match {
+    max-width: 1220px;
+    height: 100dvh;
+    padding: 24px 32px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 410px;
+    column-gap: 40px;
+    row-gap: 12px;
+    align-content: center;
+    --big: min(
+      calc((100dvh - 76px - (var(--rows) - 1) * 2px) / var(--rows)),
+      calc((min(100vw, 1220px) - 520px - (var(--cols) - 1) * 2px) / var(--cols)),
+      78px
+    );
+    --small: calc((152px - (var(--cols) - 1) * 1px) / var(--cols));
+  }
+
+  .match.is-trio {
+    --small: calc((132px - (var(--cols) - 1) * 1px) / var(--cols));
+  }
+
+  /* arena se „dizolvă”: grilele și bara de scor devin piese ale aranjării mari */
+  .match .arena {
+    display: contents;
+  }
+
+  .match .arena-row.is-focus {
+    grid-column: 1 !important;
+    grid-row: 1 / span 6 !important;
+    align-self: center;
+    justify-content: flex-end;
+  }
+
+  .match .arena-row.is-mini {
+    grid-column: 2 !important;
+    grid-row: auto !important;
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 12px;
+  }
+
+  .match .vs {
+    grid-column: 2;
+    grid-row: auto;
+    order: -1;
+    height: 44px;
+  }
+
+  .match .clue-slot {
+    grid-column: 2;
+    order: 1;
+    min-height: 84px;
+  }
+
+  .match .clue-card {
+    min-height: 84px;
+  }
+
+  .match .clue-text {
+    font-size: 19px;
+  }
+
+  .match .attacks {
+    grid-column: 2;
+    order: 2;
+  }
+
+  .match .keyboard {
+    grid-column: 2;
+    order: 3;
+  }
+
+  .match .vs-score {
+    font-size: 32px;
+  }
+
+  .is-trio .vs-rivals .vs-score {
+    font-size: 19px;
+  }
+
+  .match h1.timer {
+    font-size: 24px;
+    padding: 6px 14px;
+  }
+
+  /* în trei, eticheta de sub grila mică devine o fișă lângă ea, ca în doi */
+  .is-trio .mini-cap {
+    flex: 1;
+    align-self: stretch;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 6px;
+    padding: 10px 14px;
+    border-radius: 14px;
+    white-space: normal;
+  }
+
+  .is-trio .mini-cap strong {
+    font-size: 17px;
+  }
+
+  .is-trio .mini-cap span {
+    font-size: 13px;
+  }
+
+  .match .def-num {
+    font-size: 13px;
+  }
+
+  .match .is-mini .def-num {
+    display: none;
+  }
+
+  .banner-float,
+  .chat-pop {
+    left: auto;
+    right: 32px;
+    width: 410px;
+    top: 14px;
+  }
+}
+
+/* ---------- animații ---------- */
+
+@keyframes screen-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@keyframes tile-in {
+  from {
+    opacity: 0;
+    transform: translateY(-18px) rotate(-14deg) scale(0.7);
+  }
+  70% {
+    transform: translateY(3px) rotate(2deg) scale(1.04);
+  }
+}
+
+@keyframes loader-hop {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+  }
+  30% {
+    transform: translateY(-10px);
+  }
+}
+
+@keyframes confetti-fall {
+  to {
+    transform: translateY(110vh) rotate(540deg);
+    opacity: 0.9;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .confetti {
+    display: none;
+  }
+}
+
+/* cele trei grile scrise de mână stau pe un rând și pe telefoane înguste */
+.home-row .big-btn {
+  padding: 14px 12px;
+}
+
+.home-row .big-btn-title {
+  font-size: 19px;
+  white-space: nowrap;
+}
