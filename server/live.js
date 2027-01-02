@@ -12,7 +12,7 @@
 // Camerele trăiesc în memoria procesului. E suficient pentru un singur server;
 // pe mai multe instanțe, starea trebuie mutată într-un loc comun (de exemplu Redis).
 //
-// Clientul trimite:   create | peek | join | rejoin | claim | attack
+// Clientul trimite:   create | peek | join | rejoin | claim | attack | leave | rematch
 // Serverul răspunde:  joined | peek | state | hit | did | note | error
 import { randomBytes } from 'node:crypto';
 import { WebSocketServer } from 'ws';
@@ -67,7 +67,9 @@ function snapshot(room, now, full) {
     phase: room.phase,
     settings: room.settings,
     seats: room.settings.players,
-    players: room.players.map((p) => ({ name: p.name, online: p.bot || p.ws !== null, out: p.out })),
+    /** Crește la fiecare revanșă: clientul știe că a început un meci nou în aceeași cameră. */
+    round: room.round,
+    players: room.players.map((p) => ({ name: p.name, online: p.bot || p.ws !== null, out: p.out, again: p.again })),
     claims: room.claims,
     scores: scores(room),
     energy: room.players.map((p) => p.energy),
@@ -217,7 +219,7 @@ function tick() {
 }
 
 function newPlayer(name, ws, bot = false) {
-  return { name, token: newId(12), ws, bot, out: false, energy: RULES.startEnergy, energyAt: 0, leftAt: 0, frozenUntil: 0, nextMoveAt: 0, nextPowerAt: 0 };
+  return { name, token: newId(12), ws, bot, out: false, again: false, energy: RULES.startEnergy, energyAt: 0, leftAt: 0, frozenUntil: 0, nextMoveAt: 0, nextPowerAt: 0 };
 }
 
 /**
@@ -225,6 +227,32 @@ function newPlayer(name, ws, bot = false) {
  * @param makePuzzles (size, count) => câte o grilă pentru fiecare jucător, fără cuvinte comune
  */
 export function attachLive(httpServer, makePuzzles) {
+  /** După ce lista de jucători se schimbă, fiecare află din nou ce loc are. */
+  const reseat = (room) => {
+    room.players.forEach((p, index) => {
+      if (!p.ws) return;
+      p.ws.seat = { room: room.id, index };
+      send(p.ws, { t: 'joined', room: room.id, token: p.token, you: index });
+    });
+  };
+
+  /** Revanșă: aceiași jucători rămași, grile noi, scor de la zero. */
+  const restart = (room, stay) => {
+    room.players = stay;
+    room.settings.players = stay.length;
+    room.puzzles = makePuzzles(room.settings.size, stay.length);
+    room.claims = [];
+    room.shieldUntil = Array(stay.length).fill(0);
+    for (const p of stay) Object.assign(p, { again: false, energy: RULES.startEnergy, frozenUntil: 0, leftAt: 0 });
+    room.phase = 'countdown';
+    room.startAt = Date.now() + RULES.countdownMs;
+    room.winner = null;
+    room.reason = null;
+    room.round++;
+    reseat(room);
+    broadcast(room, true);
+  };
+
   const handlers = {
     create(ws, m) {
       const s = m.settings && typeof m.settings === 'object' ? m.settings : {};
@@ -242,6 +270,7 @@ export function attachLive(httpServer, makePuzzles) {
         players: [newPlayer(cleanName(m.name), ws)],
         claims: [],
         shieldUntil: Array(settings.players).fill(0),
+        round: 0,
         createdAt: Date.now(),
         startAt: 0,
         endAt: 0,
@@ -285,7 +314,8 @@ export function attachLive(httpServer, makePuzzles) {
 
     rejoin(ws, m) {
       const room = rooms.get(m.room);
-      const index = room ? room.players.findIndex((p) => !p.bot && p.token === m.token) : -1;
+      // Cine a ieșit din meci (de bunăvoie sau după prea multă absență) nu mai poate reveni.
+      const index = room ? room.players.findIndex((p) => !p.bot && !p.out && p.token === m.token) : -1;
       if (index === -1) return send(ws, { t: 'error', code: 'not_found' });
       const player = room.players[index];
       if (player.ws && player.ws !== ws) player.ws.close();
@@ -304,6 +334,42 @@ export function attachLive(httpServer, makePuzzles) {
 
     attack(ws, m, room, index) {
       if (doAttack(room, index, m.kind, m.target)) broadcast(room);
+    },
+
+    /** Jucătorul iese de bunăvoie: fără perioadă de grație, nu mai poate reveni. */
+    leave(ws, m, room, index) {
+      const player = room.players[index];
+      ws.seat = null;
+      player.ws = null;
+
+      if (room.phase === 'lobby') {
+        if (index === 0) {
+          // Gazda a renunțat: camera se închide pentru toți cei care așteptau.
+          for (const p of room.players) {
+            if (p.ws) p.ws.seat = null;
+            send(p.ws, { t: 'error', code: 'closed' });
+          }
+          rooms.delete(room.id);
+        } else {
+          room.players.splice(index, 1);
+          reseat(room);
+          broadcast(room, true);
+        }
+        return;
+      }
+
+      player.out = true;
+      if (room.phase !== 'over' && room.players.filter((p) => !p.out).length < 2) finish(room, 'left');
+      broadcast(room);
+    },
+
+    /** Vrea revanșă. Meciul nou pornește când toți cei rămași conectați au cerut-o. */
+    rematch(ws, m, room, index) {
+      if (room.phase !== 'over') return;
+      room.players[index].again = true;
+      const stay = room.players.filter((p) => !p.out && (p.bot || p.ws));
+      if (stay.length >= 2 && stay.every((p) => p.bot || p.again)) restart(room, stay);
+      else broadcast(room);
     },
   };
 
@@ -326,7 +392,7 @@ export function attachLive(httpServer, makePuzzles) {
       }
       if (!m || typeof m !== 'object' || typeof m.t !== 'string' || !Object.hasOwn(handlers, m.t)) return;
       try {
-        if (m.t === 'claim' || m.t === 'attack') {
+        if (m.t === 'claim' || m.t === 'attack' || m.t === 'leave' || m.t === 'rematch') {
           const room = ws.seat && rooms.get(ws.seat.room);
           if (room) handlers[m.t](ws, m, room, ws.seat.index);
         } else {

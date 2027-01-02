@@ -1801,6 +1801,47 @@ p {
   }
 }
 
+/* ---------- meniu, confirmări, legături ---------- */
+
+.vs-menu {
+  width: 40px;
+  height: 34px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 2px solid var(--edge);
+  border-radius: 10px;
+  background: var(--surface);
+  color: #ffffff;
+}
+
+.secondary-btn.is-danger {
+  border-color: #b3261e;
+  color: #b3261e;
+}
+
+.text-btn {
+  align-self: flex-start;
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  font-size: 15px;
+  font-weight: 700;
+  color: #1f3fc4;
+  text-decoration: underline;
+}
+
+.sheet {
+  max-height: 92dvh;
+  overflow-y: auto;
+}
+
+.rules strong {
+  font-weight: 800;
+}
+
 /* ---------- admin: biblioteca de cuvinte ---------- */
 
 .admin {

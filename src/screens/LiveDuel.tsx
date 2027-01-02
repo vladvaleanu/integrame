@@ -9,6 +9,7 @@ import { ClueCard } from '../components/ClueCard';
 import { Keyboard } from '../components/Keyboard';
 import { formatTime } from '../game/format';
 import { NameField, ShareLink } from './Invite';
+import { ConfirmSheet, RulesSheet, Sheet } from '../components/Sheets';
 
 /** Costurile sunt verificate de server; aici sunt doar pentru afișare. */
 const POWERS: { kind: AttackKind; name: string; cost: number }[] = [
@@ -34,6 +35,7 @@ const ERRORS: Record<string, string> = {
   not_found: 'Camera nu mai există. Cere un link nou.',
   full: 'Duelul a început deja sau camera e plină.',
   invalid: 'Ceva n-a mers la crearea camerei.',
+  closed: 'Gazda a închis camera.',
 };
 
 export function LiveDuel({ entry, onHome }: Props) {
@@ -55,7 +57,7 @@ export function LiveDuel({ entry, onHome }: Props) {
     return { t: 'create', name: entry.name, settings: entry.settings, bot: entry.bot };
   };
 
-  const send = useLiveSocket(hello, (msg) => {
+  const { send, connected } = useLiveSocket(hello, (msg) => {
     switch (msg.t) {
       case 'joined':
         seat.current = { room: msg.room, token: msg.token };
@@ -86,11 +88,17 @@ export function LiveDuel({ entry, onHome }: Props) {
   const puzzles = snap?.puzzles;
   const boards = useMemo(() => (puzzles ? puzzles.map(buildBoard) : null), [puzzles]);
 
-  const shell = (title: string, body: ReactNode, back = 'Acasă') => (
+  /** Ieșire de bunăvoie: serverul află imediat, fără să mai aștepte o revenire. */
+  const leave = () => {
+    send({ t: 'leave' });
+    onHome();
+  };
+
+  const shell = (title: string, body: ReactNode, back = 'Acasă', onBack = onHome) => (
     <main className="screen challenge">
       <header className="challenge-head">{title && <h1>{title}</h1>}</header>
       {body}
-      <button className="secondary-btn push-down" onClick={onHome}>
+      <button className="secondary-btn push-down" onClick={onBack}>
         {back}
       </button>
     </main>
@@ -146,11 +154,13 @@ export function LiveDuel({ entry, onHome }: Props) {
           {snap.players.length} din {snap.seats} au intrat: {snap.players.map((p) => p.name).join(', ')}
         </div>
       </>,
-      'Renunță',
+      you === 0 ? 'Închide camera' : 'Ieși din cameră',
+      leave,
     );
   }
 
-  return <Match boards={boards} snap={snap} you={you} send={send} event={event} onHome={onHome} />;
+  // Cheia se schimbă la revanșă: meciul nou pornește cu grile și stare curate.
+  return <Match key={snap.round} boards={boards} snap={snap} you={you} send={send} event={event} connected={connected} onLeave={leave} />;
 }
 
 /* ---------- cum arată o grilă pentru cel care o privește ---------- */
@@ -194,8 +204,19 @@ interface MatchProps {
   you: number;
   send: (msg: ClientMsg) => void;
   event: GameEvent | null;
-  onHome: () => void;
+  connected: boolean;
+  /** Ieșire din cameră. În timpul meciului contează ca abandon. */
+  onLeave: () => void;
 }
+
+/** O vibrație scurtă, pe telefoanele care o permit. */
+const buzz = (ms: number) => {
+  try {
+    navigator.vibrate?.(ms);
+  } catch {
+    /* fără vibrație, jocul merge la fel */
+  }
+};
 
 type Controls = { typeLetter: (ch: string) => boolean; backspace: () => void };
 
@@ -204,7 +225,8 @@ type Controls = { typeLetter: (ch: string) => boolean; backspace: () => void };
  * Grila pe care lucrezi e mare; celelalte rămân la vedere, micșorate, și le aduci în față cu o atingere.
  * Merge la fel cu doi sau cu trei jucători.
  */
-function Match({ boards, snap, you, send, event, onHome }: MatchProps) {
+function Match({ boards, snap, you, send, event, connected, onLeave }: MatchProps) {
+  const [menu, setMenu] = useState<null | 'menu' | 'rules' | 'leave'>(null);
   const playing = snap.phase === 'playing';
   const rivals = boards.map((_, i) => i).filter((i) => i !== you);
   const trio = boards.length > 2;
@@ -233,6 +255,7 @@ function Match({ boards, snap, you, send, event, onHome }: MatchProps) {
     if (msg.t === 'hit' && msg.kind === 'freeze') {
       setHit((h) => ({ ...h, frozenUntil: t + msg.ms }));
       setBanner({ text: `${msg.by} te-a înghețat: nu poți tasta`, tone: 'ice', until: t + msg.ms });
+      buzz(120);
     } else if (msg.t === 'hit') {
       setHit((h) => ({ ...h, fogUntil: t + msg.ms }));
       setBanner({ text: `${msg.by} ți-a ascuns definițiile`, tone: 'fog', until: t + msg.ms });
@@ -252,9 +275,22 @@ function Match({ boards, snap, you, send, event, onHome }: MatchProps) {
   const [raided, setRaided] = useState(0);
   useEffect(() => {
     if (myScore > seen.current.score) setDelta({ value: myScore - seen.current.score, key: Date.now() });
-    if (raidsOnMe > seen.current.raids) setRaided(Date.now());
+    if (raidsOnMe > seen.current.raids) {
+      setRaided(Date.now());
+      buzz(60);
+    }
     seen.current = { score: myScore, raids: raidsOnMe };
   }, [myScore, raidsOnMe]);
+
+  // Anunță când un adversar iese din meci.
+  const outNames = snap.players.filter((p, i) => p.out && i !== you).map((p) => p.name).join(', ');
+  const seenOut = useRef(outNames);
+  useEffect(() => {
+    if (outNames && outNames !== seenOut.current && snap.phase !== 'over') {
+      setBanner({ text: `${outNames}: a ieșit din meci`, tone: 'good', until: Date.now() + 3000 });
+    }
+    seenOut.current = outNames;
+  }, [outNames, snap.phase]);
 
   const now = Date.now();
   const since = now - snap.at;
@@ -276,6 +312,11 @@ function Match({ boards, snap, you, send, event, onHome }: MatchProps) {
   const share = Math.round(((myScore + 10) / (total + 10 * boards.length)) * 100);
   const ranking = boards.map((_, i) => i).sort((a, b) => (snap.scores[b] ?? 0) - (snap.scores[a] ?? 0));
   const outcome = snap.winner === null ? 'Egalitate' : snap.winner === you ? 'Ai câștigat!' : 'Ai pierdut';
+  // Revanșa: se poate cât timp mai e cineva în cameră, om conectat sau bot.
+  const here = snap.players.filter((p) => !p.out && p.online);
+  const stillHere = here.length;
+  const wantAgain = here.filter((p) => p.again).length;
+  const rematchable = stillHere >= 2 && !snap.players[you]?.out;
 
   const onLetter = (ch: string) => {
     if (!controls.current[active]?.typeLetter(ch) && playing) setShake(true);
@@ -324,7 +365,13 @@ function Match({ boards, snap, you, send, event, onHome }: MatchProps) {
 
   return (
     <main className={`screen duel dark match${trio ? ' is-trio' : ''}${frozen ? ' is-frozen' : ''}`} style={arenaVars}>
-      {liveBanner && (
+      {!connected && snap.phase !== 'over' && (
+        <div className="banner banner-float banner-ice" role="status">
+          <span>Conexiune pierdută. Se reconectează…</span>
+        </div>
+      )}
+
+      {connected && liveBanner && (
         <div className={`banner banner-float banner-${liveBanner.tone}`} role="status">
           <span>{liveBanner.text}</span>
           <strong>{Math.max(0, Math.ceil((liveBanner.until - now) / 1000))}s</strong>
@@ -376,6 +423,11 @@ function Match({ boards, snap, you, send, event, onHome }: MatchProps) {
               +{delta.value}
             </span>
           )}
+          <button className="vs-menu" aria-label="Meniu" onClick={() => setMenu('menu')}>
+            <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round">
+              <path d="M5 7h14M5 12h14M5 17h14" />
+            </svg>
+          </button>
         </div>
       </div>
 
@@ -423,7 +475,7 @@ function Match({ boards, snap, you, send, event, onHome }: MatchProps) {
         <div className="overlay" role="dialog" aria-modal="true" aria-labelledby="live-over">
           <div className="sheet">
             <h2 id="live-over">{outcome}</h2>
-            {snap.reason === 'left' && <p className="sheet-note">{snap.winner === you ? 'Ceilalți au ieșit din meci.' : 'Ai fost deconectat prea mult timp.'}</p>}
+            {snap.reason === 'left' && <p className="sheet-note">{snap.winner === you ? 'Ceilalți au ieșit din meci.' : 'Ai ieșit din meci.'}</p>}
             <ol className="ranking">
               {ranking.map((i) => (
                 <li key={i} className={`tone-${colorOf(i)}`}>
@@ -434,11 +486,42 @@ function Match({ boards, snap, you, send, event, onHome }: MatchProps) {
                 </li>
               ))}
             </ol>
-            <button className="primary-btn" onClick={onHome}>
+            {rematchable && (
+              <button className="primary-btn" disabled={snap.players[you]?.again} onClick={() => send({ t: 'rematch' })}>
+                {snap.players[you]?.again ? `Se așteaptă ceilalți (${wantAgain} din ${stillHere})` : wantAgain > 0 ? `Revanșă (${wantAgain} din ${stillHere} vor)` : 'Revanșă'}
+              </button>
+            )}
+            <button className={rematchable ? 'secondary-btn' : 'primary-btn'} onClick={onLeave}>
               Acasă
             </button>
           </div>
         </div>
+      )}
+
+      {menu === 'menu' && (
+        <Sheet title="Meniu" id="menu-title">
+          <p className="sheet-note">Meciul nu se oprește: ceasul merge cât timp ai meniul deschis.</p>
+          <button className="primary-btn" onClick={() => setMenu(null)}>
+            Înapoi la meci
+          </button>
+          <button className="secondary-btn" onClick={() => setMenu('rules')}>
+            Cum se joacă
+          </button>
+          <button className="secondary-btn is-danger" onClick={() => setMenu('leave')}>
+            Ieși din meci
+          </button>
+        </Sheet>
+      )}
+      {menu === 'rules' && <RulesSheet onClose={() => setMenu(null)} />}
+      {menu === 'leave' && (
+        <ConfirmSheet
+          title="Ieși din meci?"
+          text={snap.phase === 'over' ? 'Meciul s-a terminat.' : 'Ieșirea contează ca abandon: nu mai poți reveni în acest meci.'}
+          confirm="Ieși din meci"
+          cancel="Rămân"
+          onConfirm={onLeave}
+          onCancel={() => setMenu(null)}
+        />
       )}
     </main>
   );

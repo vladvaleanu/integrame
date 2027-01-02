@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import type { Puzzle } from '../game/board';
+import { RulesSheet } from '../components/Sheets';
 
 interface Props {
   puzzles: Puzzle[];
@@ -10,6 +12,7 @@ interface Props {
 }
 
 export function Home({ puzzles, onSolo, onGenerated, onDuel, busy }: Props) {
+  const [rules, setRules] = useState(false);
   return (
     <main className="screen home">
       <header className="home-head">
@@ -25,8 +28,11 @@ export function Home({ puzzles, onSolo, onGenerated, onDuel, busy }: Props) {
       <section className="home-section">
         <h2>Duel</h2>
         <button className="big-btn big-btn-duel" onClick={onDuel}>
-          <span className="big-btn-title">Duel pe două grile</span>
-          <span className="big-btn-sub">Rezolvi pe a ta, ataci pe a adversarului</span>
+          <span className="big-btn-title">Duel în 2 sau în 3</span>
+          <span className="big-btn-sub">Fiecare cu grila lui: rezolvi pe a ta, ataci pe ale celorlalți</span>
+        </button>
+        <button className="text-btn" onClick={() => setRules(true)}>
+          Cum se joacă duelul
         </button>
       </section>
 
@@ -47,6 +53,8 @@ export function Home({ puzzles, onSolo, onGenerated, onDuel, busy }: Props) {
       </section>
 
       <p className="home-note">Prototip. Grilele numerotate sunt scrise de mână; restul vin din generator.</p>
+
+      {rules && <RulesSheet onClose={() => setRules(false)} />}
     </main>
   );
 }

@@ -5,6 +5,7 @@ import { BoardView } from '../components/BoardView';
 import { ClueCard } from '../components/ClueCard';
 import { Keyboard } from '../components/Keyboard';
 import { formatTime } from '../game/format';
+import { ConfirmSheet } from '../components/Sheets';
 
 interface Props {
   puzzle: Puzzle;
@@ -35,6 +36,9 @@ export function Solo({ puzzle, onHome, onNext, nextLabel = 'Următoarea integram
   const [hints, setHints] = useState(HINTS);
   const [wrong, setWrong] = useState<ReadonlySet<number>>(new Set());
   const [toast, setToast] = useState('');
+  const [leaving, setLeaving] = useState(false);
+  // Ieșirea cere confirmare doar dacă ai ceva de pierdut.
+  const askLeave = () => (finishedIn === null && cw.entries.some(Boolean) ? setLeaving(true) : onHome());
 
   useEffect(() => {
     if (done && finishedIn === null) setFinishedIn(Date.now() - startedAt.current);
@@ -90,7 +94,7 @@ export function Solo({ puzzle, onHome, onNext, nextLabel = 'Următoarea integram
   return (
     <main className="screen solo">
       <header className="top-bar">
-        <button className="icon-btn" aria-label="Înapoi" onClick={onHome}>
+        <button className="icon-btn" aria-label="Înapoi" onClick={askLeave}>
           <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
             <path d="M15 5l-7 7 7 7" />
           </svg>
@@ -151,6 +155,17 @@ export function Solo({ puzzle, onHome, onNext, nextLabel = 'Următoarea integram
         <div className="toast" role="status">
           {toast}
         </div>
+      )}
+
+      {leaving && (
+        <ConfirmSheet
+          title="Ieși din integramă?"
+          text="Ce ai completat până acum se pierde."
+          confirm="Ieși"
+          cancel="Rămân"
+          onConfirm={onHome}
+          onCancel={() => setLeaving(false)}
+        />
       )}
 
       {finishedIn !== null && (

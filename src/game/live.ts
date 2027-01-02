@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DuelSettings } from './api';
 import type { Puzzle } from './board';
 
@@ -19,7 +19,10 @@ export interface LiveState {
   /** Câte locuri are camera. Meciul pornește când s-au ocupat toate. */
   seats: number;
   /** `out`: a lipsit prea mult și a ieșit din meci. */
-  players: { name: string; online: boolean; out: boolean }[];
+  /** Crește la fiecare revanșă jucată în aceeași cameră. */
+  round: number;
+  /** `again`: a cerut revanșă. */
+  players: { name: string; online: boolean; out: boolean; again: boolean }[];
   claims: Claim[];
   scores: number[];
   energy: number[];
@@ -42,7 +45,7 @@ export type ServerMsg =
   | { t: 'hit'; kind: 'freeze' | 'fog'; ms: number; by: string }
   | { t: 'did'; kind: AttackKind; to: string }
   | { t: 'note'; code: 'shielded' }
-  | { t: 'error'; code: 'not_found' | 'full' | 'invalid' };
+  | { t: 'error'; code: 'not_found' | 'full' | 'invalid' | 'closed' };
 
 export type ClientMsg =
   | { t: 'create'; name: string; settings: DuelSettings; bot?: boolean }
@@ -51,7 +54,9 @@ export type ClientMsg =
   | { t: 'rejoin'; room: string; token: string }
   | { t: 'claim'; board: number; word: number }
   /** `target`: jucătorul vizat. Fără el, serverul îl alege pe cel care conduce. */
-  | { t: 'attack'; kind: AttackKind; target?: number };
+  | { t: 'attack'; kind: AttackKind; target?: number }
+  | { t: 'leave' }
+  | { t: 'rematch' };
 
 export const liveUrl = (room: string) => `${location.origin}/d/${room}`;
 
@@ -81,6 +86,7 @@ export function saveToken(room: string, token: string) {
  */
 export function useLiveSocket(hello: () => ClientMsg, onMessage: (msg: ServerMsg) => void) {
   const socket = useRef<WebSocket | null>(null);
+  const [connected, setConnected] = useState(false);
   const handlers = useRef({ hello, onMessage });
   handlers.current = { hello, onMessage };
 
@@ -91,7 +97,10 @@ export function useLiveSocket(hello: () => ClientMsg, onMessage: (msg: ServerMsg
     const connect = () => {
       const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
       socket.current = ws;
-      ws.onopen = () => ws.send(JSON.stringify(handlers.current.hello()));
+      ws.onopen = () => {
+        setConnected(true);
+        ws.send(JSON.stringify(handlers.current.hello()));
+      };
       ws.onmessage = (ev) => {
         try {
           handlers.current.onMessage(JSON.parse(String(ev.data)) as ServerMsg);
@@ -100,7 +109,9 @@ export function useLiveSocket(hello: () => ClientMsg, onMessage: (msg: ServerMsg
         }
       };
       ws.onclose = () => {
-        if (!closed) retry = setTimeout(connect, 1000);
+        if (closed) return;
+        setConnected(false);
+        retry = setTimeout(connect, 1000);
       };
     };
     connect();
@@ -112,8 +123,9 @@ export function useLiveSocket(hello: () => ClientMsg, onMessage: (msg: ServerMsg
     };
   }, []);
 
-  return useCallback((msg: ClientMsg) => {
+  const send = useCallback((msg: ClientMsg) => {
     const ws = socket.current;
     if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
   }, []);
+  return { send, connected };
 }
