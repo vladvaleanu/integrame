@@ -13,7 +13,9 @@
 // pe mai multe instanțe, starea trebuie mutată într-un loc comun (de exemplu Redis).
 //
 // Clientul trimite:   create | peek | join | rejoin | claim | attack | leave | rematch
+//                     presence | invite | decline   (prieteni și invitații directe)
 // Serverul răspunde:  joined | peek | state | hit | did | note | error
+//                     invite | invite_gone | invited
 import { randomBytes } from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import { SIZES } from './generate.js';
@@ -60,7 +62,28 @@ function findRoom(key) {
   return rooms.get(key) ?? rooms.get(codes.get(key.trim().toUpperCase()));
 }
 
+/** Jucătorii cu cont care au jocul deschis acum: id-ul contului → conexiunile lui de prezență. */
+const online = new Map();
+/** Invitațiile directe care încă așteaptă răspuns: id-ul invitatului → (id-ul camerei → invitația). */
+const invites = new Map();
+
+export const isOnline = (userId) => (online.get(userId)?.size ?? 0) > 0;
+
+function notify(userId, msg) {
+  for (const ws of online.get(userId) ?? []) send(ws, msg);
+}
+
+/** O cameră care a pornit sau s-a închis nu mai poate primi invitați: invitațiile ei dispar. */
+function clearInvites(room) {
+  for (const [userId, list] of invites) {
+    if (!list.delete(room.id)) continue;
+    notify(userId, { t: 'invite_gone', room: room.id });
+    if (list.size === 0) invites.delete(userId);
+  }
+}
+
 function dropRoom(room) {
+  clearInvites(room);
   rooms.delete(room.id);
   codes.delete(room.code);
 }
@@ -272,7 +295,8 @@ function newPlayer(name, ws, bot = false) {
  * Leagă duelurile live de un server HTTP existent, pe calea /ws.
  * @param makePuzzles  (size, count, categoryId) => câte o grilă pentru fiecare jucător, fără cuvinte comune
  * @param findCategory (id) => categoria care se poate juca, sau null
- * @param hooks        userOf(req) => contul din spatele conexiunii; onMatch(meci) => salvează un meci terminat
+ * @param hooks        userOf(req) => contul din spatele conexiunii; onMatch(meci) => salvează un meci terminat;
+ *                     friendId(idulMeu, numeDeCont) => id-ul contului, dacă sunteți prieteni
  */
 export function attachLive(httpServer, makePuzzles, findCategory, hooks = {}) {
   onMatchOver = (match) => {
@@ -366,7 +390,10 @@ export function attachLive(httpServer, makePuzzles, findCategory, hooks = {}) {
       if (room.players.length === room.settings.players) {
         room.phase = 'countdown';
         room.startAt = Date.now() + RULES.countdownMs;
+        clearInvites(room);
       }
+      // Cine a intrat nu mai are invitația în așteptare.
+      if (ws.user) invites.get(ws.user.id)?.delete(room.id);
       ws.seat = { room: room.id, index };
       send(ws, { t: 'joined', room: room.id, token: player.token, you: index });
       broadcast(room, true);
@@ -423,6 +450,35 @@ export function attachLive(httpServer, makePuzzles, findCategory, hooks = {}) {
       broadcast(room);
     },
 
+    /** Jucătorul are jocul deschis: de acum primește invitații pe loc și apare „online” la prieteni. */
+    presence(ws) {
+      if (!ws.user || ws.presence) return;
+      ws.presence = true;
+      if (!online.has(ws.user.id)) online.set(ws.user.id, new Set());
+      online.get(ws.user.id).add(ws);
+      for (const invite of invites.get(ws.user.id)?.values() ?? []) send(ws, invite);
+    },
+
+    /** Invitație directă: gazda cheamă un prieten în camera ei, cât timp încă se așteaptă jucători. */
+    async invite(ws, m, room, index) {
+      if (!ws.user || room.phase !== 'lobby' || typeof m.username !== 'string') return;
+      const friendId = await hooks.friendId?.(ws.user.id, m.username.trim().toLowerCase());
+      if (!friendId) return send(ws, { t: 'note', code: 'not_friend' });
+      if (room.players.some((p) => p.userId === friendId)) return;
+      const invite = { t: 'invite', room: room.id, code: room.code, from: room.players[index].name, fromUsername: ws.user.username, settings: room.settings };
+      if (!invites.has(friendId)) invites.set(friendId, new Map());
+      invites.get(friendId).set(room.id, invite);
+      notify(friendId, invite);
+      send(ws, { t: 'invited', username: m.username, online: isOnline(friendId) });
+    },
+
+    /** Invitatul refuză: invitația dispare, iar gazda află. */
+    decline(ws, m) {
+      if (!ws.user || !invites.get(ws.user.id)?.delete(m.room)) return;
+      const room = rooms.get(m.room);
+      if (room) for (const p of room.players) send(p.ws, { t: 'note', code: 'declined', name: ws.user.displayName });
+    },
+
     /** Vrea revanșă. Meciul nou pornește când toți cei rămași conectați au cerut-o. */
     rematch(ws, m, room, index) {
       if (room.phase !== 'over') return;
@@ -460,11 +516,11 @@ export function attachLive(httpServer, makePuzzles, findCategory, hooks = {}) {
       }
       if (!m || typeof m !== 'object' || typeof m.t !== 'string' || !Object.hasOwn(handlers, m.t)) return;
       try {
-        if (m.t === 'claim' || m.t === 'attack' || m.t === 'leave' || m.t === 'rematch') {
+        if (['claim', 'attack', 'leave', 'rematch', 'invite'].includes(m.t)) {
           const room = ws.seat && rooms.get(ws.seat.room);
-          if (room) handlers[m.t](ws, m, room, ws.seat.index);
+          if (room) await handlers[m.t](ws, m, room, ws.seat.index);
         } else {
-          handlers[m.t](ws, m);
+          await handlers[m.t](ws, m);
         }
       } catch (err) {
         console.error(err);
@@ -472,6 +528,11 @@ export function attachLive(httpServer, makePuzzles, findCategory, hooks = {}) {
     });
 
     ws.on('close', () => {
+      if (ws.presence && ws.user) {
+        const mine = online.get(ws.user.id);
+        mine?.delete(ws);
+        if (mine?.size === 0) online.delete(ws.user.id);
+      }
       const room = ws.seat && rooms.get(ws.seat.room);
       if (!room) return;
       const player = room.players[ws.seat.index];

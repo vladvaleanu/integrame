@@ -38,6 +38,16 @@ export interface LiveState {
   puzzles?: Puzzle[];
 }
 
+/** O invitație directă la duel, primită de la un prieten. */
+export interface Invite {
+  t: 'invite';
+  room: string;
+  code: string;
+  from: string;
+  fromUsername: string;
+  settings: DuelSettings;
+}
+
 export type AttackKind = 'freeze' | 'fog' | 'shield' | 'steal';
 
 export type ServerMsg =
@@ -46,7 +56,12 @@ export type ServerMsg =
   | { t: 'peek'; host: string; names: string[]; settings: DuelSettings; open: boolean }
   | { t: 'hit'; kind: 'freeze' | 'fog'; ms: number; by: string }
   | { t: 'did'; kind: AttackKind; to: string }
-  | { t: 'note'; code: 'shielded' }
+  | { t: 'note'; code: 'shielded' | 'declined' | 'not_friend'; name?: string }
+  /** Invitație directă de la un prieten. */
+  | Invite
+  | { t: 'invite_gone'; room: string }
+  /** Confirmare pentru gazdă: invitația a plecat. */
+  | { t: 'invited'; username: string; online: boolean }
   | { t: 'error'; code: 'not_found' | 'full' | 'invalid' | 'closed' | 'same_account' };
 
 export type ClientMsg =
@@ -58,7 +73,10 @@ export type ClientMsg =
   /** `target`: jucătorul vizat. Fără el, serverul îl alege pe cel care conduce. */
   | { t: 'attack'; kind: AttackKind; target?: number }
   | { t: 'leave' }
-  | { t: 'rematch' };
+  | { t: 'rematch' }
+  | { t: 'presence' }
+  | { t: 'invite'; username: string }
+  | { t: 'decline'; room: string };
 
 export const liveUrl = (room: string) => `${location.origin}/d/${room}`;
 

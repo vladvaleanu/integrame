@@ -10,6 +10,7 @@ import { Keyboard } from '../components/Keyboard';
 import { formatTime } from '../game/format';
 import { NameField, ShareLink } from './Invite';
 import { ConfirmSheet, RulesSheet, Sheet } from '../components/Sheets';
+import { type Friend, fetchFriends, session } from '../game/account';
 
 /** Costurile sunt verificate de server; aici sunt doar pentru afișare. */
 const POWERS: { kind: AttackKind; name: string; cost: number }[] = [
@@ -20,7 +21,10 @@ const POWERS: { kind: AttackKind; name: string; cost: number }[] = [
 ];
 const MAX_ENERGY = 5;
 
-export type LiveEntry = { kind: 'host'; settings: DuelSettings; name: string; bot: boolean } | { kind: 'guest'; room: string };
+export type LiveEntry =
+  | { kind: 'host'; settings: DuelSettings; name: string; bot: boolean }
+  /** `auto`: vine dintr-o invitație acceptată, deci intră direct, fără ecranul de confirmare. */
+  | { kind: 'guest'; room: string; auto?: boolean };
 
 interface Props {
   entry: LiveEntry;
@@ -46,6 +50,9 @@ export function LiveDuel({ entry, onHome }: Props) {
   const [error, setError] = useState('');
   const [event, setEvent] = useState<GameEvent | null>(null);
   const [name, setName] = useState(savedName);
+  /** Prietenii invitați din sala de așteptare și ultimul răspuns primit. */
+  const [invited, setInvited] = useState<string[]>([]);
+  const [lobbyNote, setLobbyNote] = useState('');
 
   // Biletul de revenire: îl avem dacă am mai fost în camera asta (refresh, conexiune căzută).
   const seat = useRef<{ room: string; token: string } | null>(
@@ -73,10 +80,20 @@ export function LiveDuel({ entry, onHome }: Props) {
         break;
       case 'peek':
         setPeek(msg);
+        // Invitație acceptată: intrăm direct, sub numele contului.
+        if (entry.kind === 'guest' && entry.auto && msg.open && session.user) send({ t: 'join', room: entry.room, name: '' });
+        break;
+      case 'invited':
+        setInvited((all) => [...all, msg.username]);
+        setLobbyNote(msg.online ? '' : `${msg.username} nu e online acum: vede invitația când deschide jocul.`);
+        break;
+      case 'note':
+        if (msg.code === 'declined') setLobbyNote(`${msg.name ?? 'Prietenul'} a refuzat invitația.`);
+        else if (msg.code === 'not_friend') setLobbyNote('Poți invita direct doar prieteni.');
+        else setEvent((e) => ({ seq: (e?.seq ?? 0) + 1, msg }));
         break;
       case 'hit':
       case 'did':
-      case 'note':
         setEvent((e) => ({ seq: (e?.seq ?? 0) + 1, msg }));
         break;
       case 'error':
@@ -158,6 +175,7 @@ export function LiveDuel({ entry, onHome }: Props) {
           <span className="waiting-dot" />
           {snap.players.length} din {snap.seats} au intrat: {snap.players.map((p) => p.name).join(', ')}
         </div>
+        {session.user && <InviteFriends invited={invited} note={lobbyNote} inRoom={snap.players.map((p) => p.name)} onInvite={(username) => send({ t: 'invite', username })} />}
       </>,
       you === 0 ? 'Închide camera' : 'Ieși din cameră',
       leave,
@@ -166,6 +184,60 @@ export function LiveDuel({ entry, onHome }: Props) {
 
   // Cheia se schimbă la revanșă: meciul nou pornește cu grile și stare curate.
   return <Match key={snap.round} boards={boards} snap={snap} you={you} send={send} event={event} connected={connected} onLeave={leave} />;
+}
+
+/* ---------- invitații directe, din sala de așteptare ---------- */
+
+interface InviteFriendsProps {
+  invited: string[];
+  note: string;
+  /** Numele celor deja intrați în cameră. */
+  inRoom: string[];
+  onInvite: (username: string) => void;
+}
+
+function InviteFriends({ invited, note, inRoom, onInvite }: InviteFriendsProps) {
+  const [friends, setFriends] = useState<Friend[] | null>(null);
+
+  useEffect(() => {
+    const load = () =>
+      fetchFriends()
+        .then((l) => setFriends([...l.friends].sort((a, b) => Number(b.online) - Number(a.online))))
+        .catch(() => setFriends([]));
+    void load();
+    const id = setInterval(() => void load(), 10_000); // cine e online se schimbă des
+    return () => clearInterval(id);
+  }, []);
+
+  if (!friends) return null;
+  return (
+    <section className="scores">
+      <h2>Invită un prieten direct</h2>
+      {friends.length === 0 && <p className="scores-empty">Nu ai prieteni adăugați încă. Îi adaugi din „Prieteni”, pe ecranul de start.</p>}
+      {friends.length > 0 && (
+        <ul className="ranking">
+          {friends.map((f) => {
+            const here = inRoom.includes(f.displayName);
+            const sent = invited.includes(f.username);
+            return (
+              <li key={f.username}>
+                <span className="ranking-name">{f.displayName}</span>
+                <span className={f.online ? 'presence is-on' : 'presence'}>{f.online ? 'online' : 'offline'}</span>
+                <button className="admin-link" disabled={here || sent} onClick={() => onInvite(f.username)}>
+                  {here ? 'a intrat' : sent ? 'invitat' : 'Invită'}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {note && (
+        <p className="share-note" role="status">
+          {note}
+        </p>
+      )}
+    </section>
+  );
 }
 
 /* ---------- cum arată o grilă pentru cel care o privește ---------- */
@@ -265,7 +337,7 @@ function Match({ boards, snap, you, send, event, connected, onLeave }: MatchProp
       setHit((h) => ({ ...h, fogUntil: t + msg.ms }));
       setBanner({ text: `${msg.by} ți-a ascuns definițiile`, tone: 'fog', until: t + msg.ms });
     } else if (msg.t === 'note') {
-      setBanner({ text: 'Grila aceasta are scut', tone: 'ice', until: t + 2000 });
+      if (msg.code === 'shielded') setBanner({ text: 'Grila aceasta are scut', tone: 'ice', until: t + 2000 });
     } else {
       const text = { freeze: `Îngheț trimis: ${msg.to}`, fog: `I-ai ascuns definițiile: ${msg.to}`, shield: 'Scut pornit pe grila ta', steal: `Ai furat un cuvânt de la ${msg.to}` }[msg.kind];
       setBanner({ text, tone: 'good', until: t + 2500 });

@@ -9,10 +9,17 @@
 //   GET  /api/leaderboard                                  clasamentul după victorii
 //   POST /api/solo-results    { title, ms, hints }         doar cu sesiune deschisă
 //
+// Prieteni (toate cer sesiune deschisă):
+//   GET    /api/friends                    prieteni, cereri primite, cereri trimise
+//   POST   /api/friends  { username }      trimite o cerere (sau o acceptă pe a celuilalt)
+//   POST   /api/friends/:username/accept   acceptă o cerere primită
+//   DELETE /api/friends/:username          șterge prietenul, refuză sau retrage cererea
+//
 // Parolele se păstrează doar ca hash scrypt cu sare. Sesiunea e un cookie httpOnly cu un
 // identificator aleator; în baza de date se ține doar hash-ul lui, nu valoarea.
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
+import { MAX_FRIEND_LINKS } from './accounts.js';
 
 const scryptAsync = promisify(scrypt);
 const SESSION_DAYS = 30;
@@ -80,7 +87,10 @@ const clean = (v, max) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f<>]/
 /** Ce se poate arăta oricui despre un utilizator. Niciodată hash-ul parolei. */
 const publicUser = (u) => ({ id: u.id, username: u.username, displayName: u.displayName, color: u.color, createdAt: u.createdAt });
 
-export function createAuth(accounts, countContributions) {
+/**
+ * @param isOnline (userId) => true dacă jucătorul are jocul deschis acum
+ */
+export function createAuth(accounts, countContributions, isOnline = () => false) {
   const failures = new Map();
   const ipOf = (req) => String(req.headers['x-forwarded-for'] ?? req.socket.remoteAddress ?? '').split(',')[0].trim();
   const blocked = (ip) => (failures.get(ip) ?? []).filter((t) => Date.now() - t < LOGIN_WINDOW_MS).length >= LOGIN_TRIES;
@@ -107,7 +117,7 @@ export function createAuth(accounts, countContributions) {
 
   async function handle(req, res) {
     const { pathname } = new URL(req.url ?? '/', 'http://localhost');
-    const mine = pathname.startsWith('/api/auth/') || pathname === '/api/me' || pathname.startsWith('/api/users/') || pathname === '/api/leaderboard' || pathname === '/api/solo-results';
+    const mine = pathname.startsWith('/api/auth/') || pathname === '/api/me' || pathname.startsWith('/api/users/') || pathname === '/api/leaderboard' || pathname === '/api/solo-results' || pathname === '/api/friends' || pathname.startsWith('/api/friends/');
     if (!mine) return false;
 
     try {
@@ -149,7 +159,39 @@ export function createAuth(accounts, countContributions) {
         const user = await accounts.userByUsername(decodeURIComponent(pathname.slice('/api/users/'.length)).toLowerCase());
         if (!user) return send(res, 404, { error: 'not_found' }), true;
         const stats = await accounts.profileStats(user.id);
-        send(res, 200, { user: publicUser(user), stats: { ...stats, contributions: await countContributions(user.id) } });
+        // Pentru cine e autentificat: ce legătură are cu acest profil (al lui, prieten, cerere în așteptare).
+        const viewer = await userOf(req);
+        const relation = !viewer ? 'none' : viewer.id === user.id ? 'self' : await accounts.relation(viewer.id, user.id);
+        send(res, 200, { user: publicUser(user), stats: { ...stats, contributions: await countContributions(user.id) }, relation });
+      } else if (pathname === '/api/friends' || pathname.startsWith('/api/friends/')) {
+        const me = await userOf(req);
+        if (!me) return send(res, 401, { error: 'unauthorized' }), true;
+        const [, , , name, action] = pathname.split('/'); // '', 'api', 'friends', username?, 'accept'?
+
+        if (!name && req.method === 'GET') {
+          const lists = await accounts.friendsOf(me.id);
+          const online = (u) => ({ ...u, online: isOnline(u.id) });
+          return send(res, 200, { friends: lists.friends.map(online), incoming: lists.incoming.map(online), outgoing: lists.outgoing.map(online) }), true;
+        }
+
+        const body = name ? null : await readJson(req);
+        const username = (name ? decodeURIComponent(name) : typeof body?.username === 'string' ? body.username : '').trim().toLowerCase();
+        const other = await accounts.userByUsername(username);
+        if (!other) return send(res, 404, { error: 'not_found' }), true;
+        if (other.id === me.id) return send(res, 400, { error: 'self' }), true;
+
+        if (!name && req.method === 'POST') {
+          if ((await accounts.friendLinks(me.id)) >= MAX_FRIEND_LINKS) return send(res, 400, { error: 'too_many' }), true;
+          send(res, 200, { result: await accounts.friendRequest(me.id, other.id) });
+        } else if (action === 'accept' && req.method === 'POST') {
+          const ok = await accounts.friendAccept(me.id, other.id);
+          send(res, ok ? 200 : 404, ok ? { ok: true } : { error: 'not_found' });
+        } else if (!action && req.method === 'DELETE') {
+          const ok = await accounts.friendRemove(me.id, other.id);
+          send(res, ok ? 200 : 404, ok ? { ok: true } : { error: 'not_found' });
+        } else {
+          send(res, 404, { error: 'not_found' });
+        }
       } else if (pathname === '/api/leaderboard' && req.method === 'GET') {
         send(res, 200, { players: await accounts.leaderboard() });
       } else if (pathname === '/api/solo-results' && req.method === 'POST') {

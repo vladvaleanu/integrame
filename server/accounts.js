@@ -5,9 +5,14 @@
 // Un meci:        { category, size, seats, durationMs, hasBot, players: [{ userId, name, score, raids, place, won, bot }] }
 //
 // Meciurile cu boți se păstrează ca antrenament, dar nu intră în victorii și în clasament.
+//
+// O prietenie e un rând { requester, addressee, status }: 'pending' cât e doar cerere,
+// 'accepted' după ce a fost primită. Odată acceptată, e valabilă în ambele sensuri.
 
 const RECENT_MATCHES = 10;
 const LEADERBOARD_SIZE = 20;
+/** Câte prietenii și cereri poate avea un cont, ca cererile să nu poată fi folosite la spam. */
+export const MAX_FRIEND_LINKS = 100;
 
 function memoryAccounts() {
   let nextUser = 1;
@@ -15,6 +20,8 @@ function memoryAccounts() {
   const sessions = new Map();
   const matches = [];
   const solos = [];
+  const links = [];
+  const between = (a, b) => links.find((l) => (l.from === a && l.to === b) || (l.from === b && l.to === a));
 
   const statsFor = (id) => {
     const mine = matches.flatMap((m) => m.players.filter((p) => p.userId === id).map((p) => ({ m, p })));
@@ -79,6 +86,53 @@ function memoryAccounts() {
         .map((m) => ({ playedAt: m.playedAt, category: m.category, seats: m.seats, hasBot: m.hasBot, players: m.players.map((p) => ({ name: p.name, score: p.score, place: p.place, me: p.userId === id })) }));
       return { ...statsFor(id), recent };
     },
+    async friendLinks(id) {
+      return links.filter((l) => l.from === id || l.to === id).length;
+    },
+    async relation(a, b) {
+      const link = between(a, b);
+      if (!link) return 'none';
+      if (link.status === 'accepted') return 'friends';
+      return link.from === a ? 'outgoing' : 'incoming';
+    },
+    async friendRequest(from, to) {
+      const link = between(from, to);
+      if (!link) {
+        links.push({ from, to, status: 'pending' });
+        return 'sent';
+      }
+      // Dacă celălalt ți-a cerut deja prietenia, cererea ta o acceptă pe a lui.
+      if (link.status === 'pending' && link.from === to) {
+        link.status = 'accepted';
+        return 'accepted';
+      }
+      return 'already';
+    },
+    async friendAccept(me, other) {
+      const link = between(me, other);
+      if (!link || link.status !== 'pending' || link.to !== me) return false;
+      link.status = 'accepted';
+      return true;
+    },
+    async friendRemove(a, b) {
+      const i = links.indexOf(between(a, b));
+      if (i === -1) return false;
+      links.splice(i, 1);
+      return true;
+    },
+    async friendsOf(id) {
+      const pick = (uid) => {
+        const u = users.find((x) => x.id === uid);
+        return { id: u.id, username: u.username, displayName: u.displayName, color: u.color };
+      };
+      const mine = links.filter((l) => l.from === id || l.to === id);
+      const other = (l) => (l.from === id ? l.to : l.from);
+      return {
+        friends: mine.filter((l) => l.status === 'accepted').map((l) => pick(other(l))),
+        incoming: mine.filter((l) => l.status === 'pending' && l.to === id).map((l) => pick(l.from)),
+        outgoing: mine.filter((l) => l.status === 'pending' && l.from === id).map((l) => pick(l.to)),
+      };
+    },
     async leaderboard() {
       return users
         .map((u) => ({ username: u.username, displayName: u.displayName, color: u.color, ...statsFor(u.id) }))
@@ -137,6 +191,14 @@ async function postgresAccounts(url) {
       played_at timestamptz NOT NULL DEFAULT now()
     );
     CREATE INDEX IF NOT EXISTS solo_results_user_idx ON solo_results (user_id);
+    CREATE TABLE IF NOT EXISTS friendships (
+      requester_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      addressee_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      status       text NOT NULL DEFAULT 'pending',
+      created_at   timestamptz NOT NULL DEFAULT now(),
+      PRIMARY KEY (requester_id, addressee_id)
+    );
+    CREATE INDEX IF NOT EXISTS friendships_addressee_idx ON friendships (addressee_id);
   `);
   await pool.query('DELETE FROM sessions WHERE expires_at < now()');
 
@@ -235,6 +297,47 @@ async function postgresAccounts(url) {
         )
       ).rows.map((r) => ({ ...r, players: r.players.map((p) => ({ ...p, me: p.me === true })) }));
       return { ...duel, ...solo, recent };
+    },
+    async friendLinks(id) {
+      return (await pool.query('SELECT count(*)::int AS n FROM friendships WHERE requester_id = $1 OR addressee_id = $1', [id])).rows[0].n;
+    },
+    async relation(a, b) {
+      const row = (await pool.query('SELECT requester_id, status FROM friendships WHERE (requester_id = $1 AND addressee_id = $2) OR (requester_id = $2 AND addressee_id = $1)', [a, b])).rows[0];
+      if (!row) return 'none';
+      if (row.status === 'accepted') return 'friends';
+      return row.requester_id === a ? 'outgoing' : 'incoming';
+    },
+    async friendRequest(from, to) {
+      // Dacă celălalt ți-a cerut deja prietenia, cererea ta o acceptă pe a lui.
+      const accepted = await pool.query("UPDATE friendships SET status = 'accepted' WHERE requester_id = $2 AND addressee_id = $1 AND status = 'pending'", [from, to]);
+      if (accepted.rowCount === 1) return 'accepted';
+      const res = await pool.query(
+        "INSERT INTO friendships (requester_id, addressee_id) SELECT $1, $2 WHERE NOT EXISTS (SELECT 1 FROM friendships WHERE (requester_id = $1 AND addressee_id = $2) OR (requester_id = $2 AND addressee_id = $1))",
+        [from, to],
+      );
+      return res.rowCount === 1 ? 'sent' : 'already';
+    },
+    async friendAccept(me, other) {
+      return (await pool.query("UPDATE friendships SET status = 'accepted' WHERE requester_id = $2 AND addressee_id = $1 AND status = 'pending'", [me, other])).rowCount === 1;
+    },
+    async friendRemove(a, b) {
+      return (await pool.query('DELETE FROM friendships WHERE (requester_id = $1 AND addressee_id = $2) OR (requester_id = $2 AND addressee_id = $1)', [a, b])).rowCount === 1;
+    },
+    async friendsOf(id) {
+      const { rows } = await pool.query(
+        `SELECT u.id, u.username, u.display_name AS "displayName", u.color, f.status, (f.requester_id = $1) AS mine
+           FROM friendships f
+           JOIN users u ON u.id = CASE WHEN f.requester_id = $1 THEN f.addressee_id ELSE f.requester_id END
+          WHERE f.requester_id = $1 OR f.addressee_id = $1
+          ORDER BY u.display_name`,
+        [id],
+      );
+      const pick = ({ id: uid, username, displayName, color }) => ({ id: uid, username, displayName, color });
+      return {
+        friends: rows.filter((r) => r.status === 'accepted').map(pick),
+        incoming: rows.filter((r) => r.status === 'pending' && !r.mine).map(pick),
+        outgoing: rows.filter((r) => r.status === 'pending' && r.mine).map(pick),
+      };
     },
     async leaderboard() {
       return (

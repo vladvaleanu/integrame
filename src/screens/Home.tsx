@@ -18,12 +18,15 @@ interface Props {
   me: User | null;
   onAccount: () => void;
   onLeaderboard: () => void;
+  onFriends: () => void;
+  /** Câte cereri de prietenie așteaptă răspuns. */
+  friendRequests: number;
   /** Intră într-o cameră de duel după codul ei. */
   onJoinCode: (code: string) => void;
   busy: boolean;
 }
 
-export function Home({ puzzles, categories, onSolo, onGenerated, onDuel, onPropose, me, onAccount, onLeaderboard, onJoinCode, busy }: Props) {
+export function Home({ puzzles, categories, onSolo, onGenerated, onDuel, onPropose, me, onAccount, onLeaderboard, onFriends, friendRequests, onJoinCode, busy }: Props) {
   const [rules, setRules] = useState(false);
   const [code, setCode] = useState('');
   const [category, setCategory] = useState<number | null>(null);
@@ -76,6 +79,11 @@ export function Home({ puzzles, categories, onSolo, onGenerated, onDuel, onPropo
           <button className="text-btn" onClick={onLeaderboard}>
             Clasament
           </button>
+          {me && (
+            <button className="text-btn" onClick={onFriends}>
+              Prieteni{friendRequests > 0 && <span className="admin-badge">{friendRequests}</span>}
+            </button>
+          )}
         </div>
       </section>
 

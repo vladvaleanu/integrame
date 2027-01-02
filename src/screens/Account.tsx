@@ -1,6 +1,22 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { ApiError } from '../game/api';
-import { type RankedPlayer, type Stats, type User, AVATAR_COLORS, fetchLeaderboard, fetchProfile, initials, login, logout, register, updateMe } from '../game/account';
+import {
+  type RankedPlayer,
+  type Relation,
+  type Stats,
+  type User,
+  AVATAR_COLORS,
+  acceptFriend,
+  addFriend,
+  fetchLeaderboard,
+  fetchProfile,
+  initials,
+  login,
+  logout,
+  register,
+  removeFriend,
+  updateMe,
+} from '../game/account';
 import { formatTime } from '../game/format';
 
 const ERRORS: Record<string, string> = {
@@ -111,7 +127,7 @@ function matchLine(m: Stats['recent'][number]) {
 }
 
 export function ProfileScreen({ username, me, onMeChange, onHome }: ProfileProps) {
-  const [data, setData] = useState<{ user: User; stats: Stats } | null>(null);
+  const [data, setData] = useState<{ user: User; stats: Stats; relation: Relation } | null>(null);
   const [error, setError] = useState('');
   const [name, setName] = useState('');
   const [note, setNote] = useState('');
@@ -145,7 +161,18 @@ export function ProfileScreen({ username, me, onMeChange, onHome }: ProfileProps
     );
   }
 
-  const { user, stats } = data;
+  const { user, stats, relation } = data;
+
+  /** Schimbă legătura de prietenie cu acest profil și o arată imediat. */
+  const befriend = async (action: () => Promise<unknown>, next: Relation | null) => {
+    setNote('');
+    try {
+      const result = await action();
+      setData({ ...data, relation: next ?? (result === 'accepted' ? 'friends' : 'outgoing') });
+    } catch (err) {
+      setNote(explain(err));
+    }
+  };
   const own = me?.id === user.id;
   const rate = stats.duels ? Math.round((stats.wins / stats.duels) * 100) : 0;
 
@@ -154,7 +181,7 @@ export function ProfileScreen({ username, me, onMeChange, onHome }: ProfileProps
     try {
       const updated = await updateMe(change);
       onMeChange(updated);
-      setData({ user: updated, stats });
+      setData({ user: updated, stats, relation: 'self' });
       setNote('Salvat');
     } catch (err) {
       setNote(explain(err));
@@ -172,6 +199,36 @@ export function ProfileScreen({ username, me, onMeChange, onHome }: ProfileProps
           </p>
         </div>
       </header>
+
+      {me && relation !== 'self' && (
+        <div className="friend-bar">
+          {relation === 'none' && (
+            <button className="primary-btn" onClick={() => void befriend(() => addFriend(user.username), null)}>
+              Adaugă prieten
+            </button>
+          )}
+          {relation === 'incoming' && (
+            <button className="primary-btn" onClick={() => void befriend(() => acceptFriend(user.username), 'friends')}>
+              Acceptă cererea de prietenie
+            </button>
+          )}
+          {relation === 'outgoing' && (
+            <button className="secondary-btn" onClick={() => void befriend(() => removeFriend(user.username), 'none')}>
+              Cerere trimisă · retrage
+            </button>
+          )}
+          {relation === 'friends' && (
+            <button className="secondary-btn" onClick={() => window.confirm(`Îl ștergi pe ${user.displayName} din prieteni?`) && void befriend(() => removeFriend(user.username), 'none')}>
+              Sunteți prieteni · șterge
+            </button>
+          )}
+          {note && (
+            <p className="share-note" role="status">
+              {note}
+            </p>
+          )}
+        </div>
+      )}
 
       <dl className="stat-grid">
         <div>

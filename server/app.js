@@ -5,7 +5,7 @@ import { createAccounts } from './accounts.js';
 import { createApi } from './api.js';
 import { createAuth } from './auth.js';
 import { generatePuzzle } from './generate.js';
-import { attachLive } from './live.js';
+import { attachLive, isOnline } from './live.js';
 import { createStore, createWordBank } from './store.js';
 
 /**
@@ -16,7 +16,7 @@ export async function createApp({ databaseUrl, adminPassword }) {
   const store = await createStore(databaseUrl);
   const accounts = await createAccounts(databaseUrl);
   const bank = await createWordBank(store);
-  const auth = createAuth(accounts, store.countContributions);
+  const auth = createAuth(accounts, store.countContributions, isOnline);
   const api = createApi(store, bank, adminPassword, auth.userOf);
 
   /** Câte o grilă pentru fiecare jucător al unui duel, fără cuvinte comune între ele. */
@@ -39,6 +39,11 @@ export async function createApp({ databaseUrl, adminPassword }) {
       attachLive(httpServer, duelPuzzles, bank.category, {
         userOf: auth.userOf,
         onMatch: (match) => accounts.recordMatch(match),
+        /** Invitațiile directe merg doar între prieteni. */
+        friendId: async (myId, username) => {
+          const other = await accounts.userByUsername(username);
+          return other && (await accounts.relation(myId, other.id)) === 'friends' ? other.id : null;
+        },
       }),
   };
 }

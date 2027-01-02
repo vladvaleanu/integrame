@@ -39,6 +39,26 @@ export interface RankedPlayer {
   duels: number;
 }
 
+export interface Friend {
+  id: number;
+  username: string;
+  displayName: string;
+  color: string;
+  /** Are jocul deschis chiar acum. */
+  online: boolean;
+}
+
+export interface FriendLists {
+  friends: Friend[];
+  /** Cereri primite, care așteaptă răspunsul tău. */
+  incoming: Friend[];
+  /** Cereri trimise de tine, încă fără răspuns. */
+  outgoing: Friend[];
+}
+
+/** Legătura dintre contul curent și un profil. */
+export type Relation = 'none' | 'self' | 'friends' | 'outgoing' | 'incoming';
+
 export const AVATAR_COLORS = ['orange', 'blue', 'purple', 'mint', 'yellow', 'pink'];
 
 async function call<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
@@ -74,7 +94,14 @@ export const register = (username: string, password: string) => call<{ user: Use
 export const login = (username: string, password: string) => call<{ user: User }>('/api/auth/login', 'POST', { username, password }).then(keep) as Promise<User>;
 export const logout = () => call<unknown>('/api/auth/logout', 'POST').then(() => keep({ user: null }));
 export const updateMe = (change: { displayName?: string; color?: string }) => call<{ user: User }>('/api/me', 'PUT', change).then(keep) as Promise<User>;
-export const fetchProfile = (username: string) => call<{ user: User; stats: Stats }>(`/api/users/${encodeURIComponent(username)}`);
+export const fetchProfile = (username: string) => call<{ user: User; stats: Stats; relation: Relation }>(`/api/users/${encodeURIComponent(username)}`);
+
+export const fetchFriends = () => call<FriendLists>('/api/friends');
+/** Trimite o cerere de prietenie. 'accepted' = celălalt îți ceruse deja, deci sunteți prieteni. */
+export const addFriend = (username: string) => call<{ result: 'sent' | 'accepted' | 'already' }>('/api/friends', 'POST', { username }).then((r) => r.result);
+export const acceptFriend = (username: string) => call<unknown>(`/api/friends/${encodeURIComponent(username)}/accept`, 'POST');
+/** Șterge prietenul, refuză cererea lui sau o retrage pe a ta. */
+export const removeFriend = (username: string) => call<unknown>(`/api/friends/${encodeURIComponent(username)}`, 'DELETE');
 export const fetchLeaderboard = () => call<{ players: RankedPlayer[] }>('/api/leaderboard').then((r) => r.players);
 
 /** Salvează o integramă Solo terminată. Fără cont nu face nimic. */
