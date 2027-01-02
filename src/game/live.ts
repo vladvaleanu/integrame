@@ -34,9 +34,23 @@ export interface LiveState {
   leftMs: number;
   winner: number | null;
   reason: 'time' | 'all' | 'left' | null;
-  /** Grilele celor doi jucători. Vin doar la intrare și la start, nu la fiecare mesaj. */
+  /** Grilele jucătorilor. Vin doar la intrare și la start, nu la fiecare mesaj. */
   puzzles?: Puzzle[];
+  /** Ultimele mesaje din chat, pentru cine intră sau revine în cameră. */
+  chat?: ChatMsg[];
 }
+
+/** Un mesaj din chatul camerei. `from` e indexul jucătorului. */
+export interface ChatMsg {
+  t: 'chat';
+  from: number;
+  name: string;
+  text: string;
+  at: number;
+}
+
+/** Replicile rapide: o atingere, fără tastat. */
+export const QUICK_CHAT = ['Bravo!', 'Au!', 'Noroc!', 'Hai că pot', 'Nu-i corect!', 'Mersi', 'Bun meci'];
 
 /** O invitație directă la duel, primită de la un prieten. */
 export interface Invite {
@@ -56,7 +70,8 @@ export type ServerMsg =
   | { t: 'peek'; host: string; names: string[]; settings: DuelSettings; open: boolean }
   | { t: 'hit'; kind: 'freeze' | 'fog'; ms: number; by: string }
   | { t: 'did'; kind: AttackKind; to: string }
-  | { t: 'note'; code: 'shielded' | 'declined' | 'not_friend'; name?: string }
+  | { t: 'note'; code: 'shielded' | 'declined' | 'not_friend' | 'slow_down'; name?: string }
+  | ChatMsg
   /** Invitație directă de la un prieten. */
   | Invite
   | { t: 'invite_gone'; room: string }
@@ -76,7 +91,8 @@ export type ClientMsg =
   | { t: 'rematch' }
   | { t: 'presence' }
   | { t: 'invite'; username: string }
-  | { t: 'decline'; room: string };
+  | { t: 'decline'; room: string }
+  | { t: 'chat'; text: string };
 
 export const liveUrl = (room: string) => `${location.origin}/d/${room}`;
 

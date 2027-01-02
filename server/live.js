@@ -14,8 +14,9 @@
 //
 // Clientul trimite:   create | peek | join | rejoin | claim | attack | leave | rematch
 //                     presence | invite | decline   (prieteni și invitații directe)
+//                     chat                          (mesaje între jucătorii din cameră)
 // Serverul răspunde:  joined | peek | state | hit | did | note | error
-//                     invite | invite_gone | invited
+//                     invite | invite_gone | invited | chat
 import { randomBytes } from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import { SIZES } from './generate.js';
@@ -37,6 +38,8 @@ const RULES = {
   /** Cât are un jucător deconectat ca să revină înainte să piardă meciul. */
   graceMs: 20_000,
   overTtlMs: 5 * 60_000,
+  /** Chat: lungimea unui mesaj, pauza minimă între două mesaje și câte se păstrează pentru cine revine. */
+  chat: { maxLength: 80, minGapMs: 700, perMinute: 20, kept: 40 },
   bot: { names: ['mara_bot', 'radu_bot'], moveMinMs: 9_000, moveJitterMs: 7_000, raidChance: 0.25, powerMinMs: 18_000, powerJitterMs: 12_000 },
 };
 const DURATIONS = [120_000, 180_000, 300_000];
@@ -126,7 +129,7 @@ function snapshot(room, now, full) {
     leftMs: room.phase === 'playing' ? Math.max(0, room.endAt - now) : room.phase === 'over' ? 0 : room.settings.durationMs,
     winner: room.winner,
     reason: room.reason,
-    ...(full ? { puzzles: room.puzzles } : {}),
+    ...(full ? { puzzles: room.puzzles, chat: room.chat } : {}),
   };
 }
 
@@ -351,6 +354,7 @@ export function attachLive(httpServer, makePuzzles, findCategory, hooks = {}) {
         players: [newPlayer(cleanName(m.name), ws)],
         claims: [],
         shieldUntil: Array(settings.players).fill(0),
+        chat: [],
         round: 0,
         createdAt: Date.now(),
         startAt: 0,
@@ -450,6 +454,22 @@ export function attachLive(httpServer, makePuzzles, findCategory, hooks = {}) {
       broadcast(room);
     },
 
+    /** Mesaj în chatul camerei: merge în sală, în meci și după final. */
+    chat(ws, m, room, index) {
+      const player = room.players[index];
+      const text = typeof m.text === 'string' ? m.text.replace(/[\u0000-\u001f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, RULES.chat.maxLength) : '';
+      if (!text || player.out) return;
+      // Limită de ritm, ca nimeni să nu poată inunda ecranul celorlalți.
+      const now = Date.now();
+      player.chatTimes = (player.chatTimes ?? []).filter((t) => now - t < 60_000);
+      if (player.chatTimes.length >= RULES.chat.perMinute || now - (player.chatTimes.at(-1) ?? 0) < RULES.chat.minGapMs) return send(ws, { t: 'note', code: 'slow_down' });
+      player.chatTimes.push(now);
+      const msg = { t: 'chat', from: index, name: player.name, text, at: now };
+      room.chat.push(msg);
+      if (room.chat.length > RULES.chat.kept) room.chat.shift();
+      for (const p of room.players) send(p.ws, msg);
+    },
+
     /** Jucătorul are jocul deschis: de acum primește invitații pe loc și apare „online” la prieteni. */
     presence(ws) {
       if (!ws.user || ws.presence) return;
@@ -516,7 +536,7 @@ export function attachLive(httpServer, makePuzzles, findCategory, hooks = {}) {
       }
       if (!m || typeof m !== 'object' || typeof m.t !== 'string' || !Object.hasOwn(handlers, m.t)) return;
       try {
-        if (['claim', 'attack', 'leave', 'rematch', 'invite'].includes(m.t)) {
+        if (['claim', 'attack', 'leave', 'rematch', 'invite', 'chat'].includes(m.t)) {
           const room = ws.seat && rooms.get(ws.seat.room);
           if (room) await handlers[m.t](ws, m, room, ws.seat.index);
         } else {

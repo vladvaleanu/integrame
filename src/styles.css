@@ -2462,3 +2462,149 @@ p {
   flex: 1;
   height: 46px;
 }
+
+/* ---------- chat ---------- */
+
+.chat {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.chat-list {
+  height: 168px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border: 2px solid var(--navy);
+  border-radius: 14px;
+  background: #ffffff;
+  color: var(--navy);
+  overflow-y: auto;
+}
+
+.chat-empty {
+  margin: auto;
+  font-size: 14px;
+  font-weight: 600;
+  color: #4f567a;
+}
+
+.chat-msg {
+  align-self: flex-start;
+  max-width: 85%;
+  padding: 6px 10px;
+  border-radius: 12px 12px 12px 4px;
+  background: #e8ecf8;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.chat-msg strong {
+  display: block;
+  font-size: 12px;
+  font-weight: 800;
+  color: #1f3fc4;
+}
+
+.chat-msg.tone-bot2 strong {
+  color: #6a3fd0;
+}
+
+.chat-msg.is-mine {
+  align-self: flex-end;
+  border-radius: 12px 12px 4px 12px;
+  background: var(--orange);
+  color: #12142b;
+}
+
+.chat-quick {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.chat-quick::-webkit-scrollbar {
+  display: none;
+}
+
+.chat-quick .chip {
+  min-height: 36px;
+  padding: 0 12px;
+  border-color: var(--navy);
+  background: #ffffff;
+  color: var(--navy);
+  font-size: 14px;
+}
+
+.chat .code-row input {
+  border-color: var(--navy);
+  background: #ffffff;
+  color: var(--navy);
+  font: 600 16px/1 var(--body);
+  letter-spacing: 0;
+}
+
+.chat .secondary-btn {
+  height: 52px;
+}
+
+.vs-chat {
+  position: relative;
+}
+
+.vs-unread {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 9px;
+  background: var(--orange);
+  color: #12142b;
+  font: 800 12px/18px var(--body);
+  text-align: center;
+}
+
+/* mesajul abia sosit, arătat scurt peste arenă */
+.chat-pop {
+  position: absolute;
+  top: 10px;
+  left: 12px;
+  right: 12px;
+  z-index: 3;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 9px 12px;
+  border: 2.5px solid var(--tone);
+  border-radius: 14px;
+  background: #f1f4fb;
+  color: #12142b;
+  font-size: 15px;
+  font-weight: 600;
+  text-align: left;
+  animation: drop-in 180ms;
+}
+
+.chat-pop strong {
+  flex-shrink: 0;
+  font: 800 14px/1.2 var(--display);
+}
+
+.chat-pop span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sheet .text-btn {
+  align-self: center;
+  font-size: 14px;
+}

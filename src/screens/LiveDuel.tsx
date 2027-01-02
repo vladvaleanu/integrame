@@ -2,7 +2,8 @@ import { type CSSProperties, type MutableRefObject, type ReactNode, useEffect, u
 import { createPortal } from 'react-dom';
 import { type Board, answerAt, buildBoard, isWordCorrect } from '../game/board';
 import { type DuelSettings, describeSettings, saveName, savedName } from '../game/api';
-import { type AttackKind, type Claim, type ClientMsg, type LiveState, type ServerMsg, liveUrl, saveToken, savedToken, useLiveSocket } from '../game/live';
+import { type AttackKind, type ChatMsg, type Claim, type ClientMsg, type LiveState, type ServerMsg, liveUrl, saveToken, savedToken, useLiveSocket } from '../game/live';
+import { ChatPanel } from '../components/Chat';
 import { useCrossword } from '../game/useCrossword';
 import { BoardView, type Tone } from '../components/BoardView';
 import { ClueCard } from '../components/ClueCard';
@@ -53,6 +54,9 @@ export function LiveDuel({ entry, onHome }: Props) {
   /** Prietenii invitați din sala de așteptare și ultimul răspuns primit. */
   const [invited, setInvited] = useState<string[]>([]);
   const [lobbyNote, setLobbyNote] = useState('');
+  /** Chatul camerei: trăiește aici, ca să nu se piardă între sală, meci și revanșă. */
+  const [chat, setChat] = useState<ChatMsg[]>([]);
+  const [chatNote, setChatNote] = useState('');
 
   // Biletul de revenire: îl avem dacă am mai fost în camera asta (refresh, conexiune căzută).
   const seat = useRef<{ room: string; token: string } | null>(
@@ -77,6 +81,12 @@ export function LiveDuel({ entry, onHome }: Props) {
       case 'state':
         // Grilele vin doar din când în când; între timp le păstrăm pe cele primite.
         setSnap((prev) => ({ ...msg, puzzles: msg.puzzles ?? prev?.puzzles, at: Date.now() }));
+        // La intrare sau revenire, serverul trimite și mesajele de până atunci.
+        if (msg.chat) setChat(msg.chat);
+        break;
+      case 'chat':
+        setChat((all) => [...all, msg].slice(-60));
+        setChatNote('');
         break;
       case 'peek':
         setPeek(msg);
@@ -90,6 +100,7 @@ export function LiveDuel({ entry, onHome }: Props) {
       case 'note':
         if (msg.code === 'declined') setLobbyNote(`${msg.name ?? 'Prietenul'} a refuzat invitația.`);
         else if (msg.code === 'not_friend') setLobbyNote('Poți invita direct doar prieteni.');
+        else if (msg.code === 'slow_down') setChatNote('Mai rar: ai trimis prea multe mesaje.');
         else setEvent((e) => ({ seq: (e?.seq ?? 0) + 1, msg }));
         break;
       case 'hit':
@@ -105,6 +116,8 @@ export function LiveDuel({ entry, onHome }: Props) {
 
   const puzzles = snap?.puzzles;
   const boards = useMemo(() => (puzzles ? puzzles.map(buildBoard) : null), [puzzles]);
+
+  const sendChat = (text: string) => send({ t: 'chat', text });
 
   /** Ieșire de bunăvoie: serverul află imediat, fără să mai aștepte o revenire. */
   const leave = () => {
@@ -176,6 +189,12 @@ export function LiveDuel({ entry, onHome }: Props) {
           {snap.players.length} din {snap.seats} au intrat: {snap.players.map((p) => p.name).join(', ')}
         </div>
         {session.user && <InviteFriends invited={invited} note={lobbyNote} inRoom={snap.players.map((p) => p.name)} onInvite={(username) => send({ t: 'invite', username })} />}
+        {snap.players.length > 1 && (
+          <section className="scores">
+            <h2>Chat</h2>
+            <ChatPanel messages={chat} you={you} toneOf={(i) => (i === you ? 'me' : 'bot')} onSend={sendChat} note={chatNote} />
+          </section>
+        )}
       </>,
       you === 0 ? 'Închide camera' : 'Ieși din cameră',
       leave,
@@ -183,7 +202,7 @@ export function LiveDuel({ entry, onHome }: Props) {
   }
 
   // Cheia se schimbă la revanșă: meciul nou pornește cu grile și stare curate.
-  return <Match key={snap.round} boards={boards} snap={snap} you={you} send={send} event={event} connected={connected} onLeave={leave} />;
+  return <Match key={snap.round} boards={boards} snap={snap} you={you} send={send} event={event} connected={connected} onLeave={leave} chat={chat} chatNote={chatNote} onChat={sendChat} />;
 }
 
 /* ---------- invitații directe, din sala de așteptare ---------- */
@@ -284,7 +303,19 @@ interface MatchProps {
   connected: boolean;
   /** Ieșire din cameră. În timpul meciului contează ca abandon. */
   onLeave: () => void;
+  chat: ChatMsg[];
+  chatNote: string;
+  onChat: (text: string) => void;
 }
+
+const MUTE_KEY = 'integrame.chat.muted';
+const readMuted = () => {
+  try {
+    return localStorage.getItem(MUTE_KEY) === '1';
+  } catch {
+    return false;
+  }
+};
 
 /** O vibrație scurtă, pe telefoanele care o permit. */
 const buzz = (ms: number) => {
@@ -302,8 +333,38 @@ type Controls = { typeLetter: (ch: string) => boolean; backspace: () => void };
  * Grila pe care lucrezi e mare; celelalte rămân la vedere, micșorate, și le aduci în față cu o atingere.
  * Merge la fel cu doi sau cu trei jucători.
  */
-function Match({ boards, snap, you, send, event, connected, onLeave }: MatchProps) {
+function Match({ boards, snap, you, send, event, connected, onLeave, chat, chatNote, onChat }: MatchProps) {
   const [menu, setMenu] = useState<null | 'menu' | 'rules' | 'leave'>(null);
+
+  // Chat: panoul se deschide din bara de scor; cât e închis, mesajele noi apar ca bulă și se numără.
+  const [chatOpen, setChatOpen] = useState(false);
+  const [muted, setMuted] = useState(readMuted);
+  const [seenChat, setSeenChat] = useState(chat.length);
+  const [bubble, setBubble] = useState<ChatMsg | null>(null);
+  const lastChat = chat[chat.length - 1];
+  useEffect(() => {
+    if (chatOpen) {
+      setSeenChat(chat.length);
+      setBubble(null);
+    } else if (lastChat && lastChat.from !== you && !muted && chat.length > seenChat) {
+      setBubble(lastChat);
+      const id = setTimeout(() => setBubble(null), 3500);
+      return () => clearTimeout(id);
+    }
+    // seenChat lipsește intenționat: bula ține de sosirea unui mesaj, nu de citirea lui
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chat.length, chatOpen, muted]);
+  const unread = muted ? 0 : Math.max(0, chat.length - seenChat);
+  const toggleMute = () => {
+    setMuted((m) => {
+      try {
+        localStorage.setItem(MUTE_KEY, m ? '0' : '1');
+      } catch {
+        /* fără stocare, alegerea ține doar până la refresh */
+      }
+      return !m;
+    });
+  };
   const playing = snap.phase === 'playing';
   const rivals = boards.map((_, i) => i).filter((i) => i !== you);
   const trio = boards.length > 2;
@@ -455,6 +516,13 @@ function Match({ boards, snap, you, send, event, connected, onLeave }: MatchProp
         </div>
       )}
 
+      {bubble && !chatOpen && (
+        <button className={`chat-pop tone-${colorOf(bubble.from)}`} onClick={() => setChatOpen(true)}>
+          <strong>{bubble.name}</strong>
+          <span>{bubble.text}</span>
+        </button>
+      )}
+
       <div className="arena">
         {boards.map((board, index) => (
           <BoardPane
@@ -465,7 +533,7 @@ function Match({ boards, snap, you, send, event, connected, onLeave }: MatchProp
             raid={index !== you}
             toneOf={colorOf}
             active={active === index}
-            canType={playing && !frozen && active === index && !(index !== you && shield[index] > 0)}
+            canType={playing && !frozen && !chatOpen && menu === null && active === index && !(index !== you && shield[index] > 0)}
             lockedText={fogged ? 'Ceață! Definițiile revin imediat.' : index !== you && shield[index] > 0 ? `Scut activ: grila e protejată încă ${Math.ceil(shield[index] / 1000)}s` : undefined}
             playing={playing}
             send={send}
@@ -500,6 +568,12 @@ function Match({ boards, snap, you, send, event, connected, onLeave }: MatchProp
               +{delta.value}
             </span>
           )}
+          <button className="vs-menu vs-chat" aria-label={unread ? `Chat, ${unread} mesaje noi` : 'Chat'} onClick={() => setChatOpen(true)}>
+            <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M4 5h16v11H10l-5 4v-4H4z" />
+            </svg>
+            {unread > 0 && <span className="vs-unread">{unread}</span>}
+          </button>
           <button className="vs-menu" aria-label="Meniu" onClick={() => setMenu('menu')}>
             <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round">
               <path d="M5 7h14M5 12h14M5 17h14" />
@@ -568,11 +642,26 @@ function Match({ boards, snap, you, send, event, connected, onLeave }: MatchProp
                 {snap.players[you]?.again ? `Se așteaptă ceilalți (${wantAgain} din ${stillHere})` : wantAgain > 0 ? `Revanșă (${wantAgain} din ${stillHere} vor)` : 'Revanșă'}
               </button>
             )}
+            <button className="secondary-btn" onClick={() => setChatOpen(true)}>
+              Chat{unread > 0 ? ` (${unread})` : ''}
+            </button>
             <button className={rematchable ? 'secondary-btn' : 'primary-btn'} onClick={onLeave}>
               Acasă
             </button>
           </div>
         </div>
+      )}
+
+      {chatOpen && (
+        <Sheet title="Chat" id="chat-title">
+          <ChatPanel messages={chat} you={you} toneOf={colorOf} onSend={onChat} note={chatNote} />
+          <button className="primary-btn" onClick={() => setChatOpen(false)}>
+            {playing ? 'Înapoi la meci' : 'Închide'}
+          </button>
+          <button className="text-btn" onClick={toggleMute}>
+            {muted ? 'Mesajele noi sunt ascunse · arată-le din nou' : 'Nu-mi mai arăta mesajele noi în timpul meciului'}
+          </button>
+        </Sheet>
       )}
 
       {menu === 'menu' && (
