@@ -37,8 +37,11 @@ function memoryStore() {
   const categories = [];
   const words = [];
   for (const c of SEED_CATEGORIES) {
-    const id = nextCat++;
-    categories.push({ id, slug: c.slug, name: c.name, description: c.description, status: 'active', proposedBy: null });
+    // Un pachet cu `into` adaugă cuvinte într-o categorie existentă; celelalte își creează categoria.
+    const target = c.into ? categories.find((x) => x.slug === c.into) : null;
+    if (c.into && !target) continue;
+    const id = target ? target.id : nextCat++;
+    if (!target) categories.push({ id, slug: c.slug, name: c.name, description: c.description, status: 'active', proposedBy: null });
     for (const [display, clue] of c.words) {
       words.push({ id: nextWord++, answer: toAnswer(display), display, clue, active: true, categoryId: id, status: 'approved', proposedBy: null, proposerId: null });
     }
@@ -128,6 +131,22 @@ async function postgresStore(url) {
   const applied = new Set((await pool.query('SELECT slug FROM seed_log')).rows.map((r) => r.slug));
   for (const c of SEED_CATEGORIES) {
     if (applied.has(c.slug)) continue;
+    if (c.into) {
+      // Pachet suplimentar: cuvintele merg în categoria țintă, dacă mai există. Ce e deja acolo nu se dublează.
+      const target = (await pool.query('SELECT id FROM categories WHERE slug = $1', [c.into])).rows[0];
+      if (target) {
+        const have = new Set((await pool.query('SELECT answer FROM words WHERE category_id = $1', [target.id])).rows.map((r) => r.answer));
+        const fresh = c.words.filter(([display]) => !have.has(toAnswer(display)));
+        if (fresh.length) {
+          await pool.query(
+            'INSERT INTO words (answer, display, clue, category_id) SELECT a, d, c, $4 FROM unnest($1::text[], $2::text[], $3::text[]) AS t(a, d, c)',
+            [fresh.map(([display]) => toAnswer(display)), fresh.map(([display]) => display), fresh.map(([, clue]) => clue), target.id],
+          );
+        }
+      }
+      await pool.query('INSERT INTO seed_log (slug) VALUES ($1) ON CONFLICT DO NOTHING', [c.slug]);
+      continue;
+    }
     const existing = (await pool.query('SELECT id FROM categories WHERE slug = $1', [c.slug])).rows[0];
     if (!existing) {
       const id = (await pool.query('INSERT INTO categories (slug, name, description) VALUES ($1, $2, $3) RETURNING id', [c.slug, c.name, c.description])).rows[0].id;
